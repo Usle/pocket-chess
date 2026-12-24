@@ -45,7 +45,7 @@ enum BoardEffectKind: String, Equatable {
     /// How long the effect runs before the session clears it.
     var duration: Double {
         switch self {
-        case .invalid: return 0.30
+        case .select, .invalid: return 0.30
         case .move: return 0.38
         case .capture, .castle: return 0.55
         case .check, .promotion: return 0.75
@@ -72,7 +72,7 @@ enum BoardEffectKind: String, Equatable {
     /// Number of sparks thrown from each effect square.
     var particleCount: Int {
         switch self {
-        case .invalid: return 4
+        case .select, .invalid: return 4
         case .move: return 8
         case .castle: return 10
         case .draw, .defeat: return 10
