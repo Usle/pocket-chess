@@ -16,7 +16,7 @@ struct SettingsView: View {
                     Panel {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionTitle(text: "Board theme")
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                                 ForEach(BoardTheme.allCases) { theme in
                                     boardThemeButton(theme)
                                 }
@@ -46,6 +46,7 @@ struct SettingsView: View {
                                     .foregroundStyle(Theme.muted)
                                 Slider(value: $settings.soundVolume, in: 0...1)
                                     .tint(Theme.gold)
+                                    .frame(minHeight: 32)
                                 Image(systemName: "speaker.wave.3.fill")
                                     .font(.caption)
                                     .foregroundStyle(Theme.muted)
@@ -63,7 +64,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(GoldButtonStyle(prominent: false))
                             .disabled(!settings.soundEnabled)
-                            .opacity(settings.soundEnabled ? 1 : 0.5)
+                            .opacity(settings.soundEnabled ? 1 : 0.45)
                             Text("All sounds are original and synthesized for Pocket Chess. Volume follows the silent switch.")
                                 .font(.caption2)
                                 .foregroundStyle(Theme.muted)
@@ -95,12 +96,17 @@ struct SettingsView: View {
                             .tint(Theme.gold)
                             HStack(spacing: 10) {
                                 settingLabel("Display name", icon: "person.fill")
+                                Spacer(minLength: 4)
                                 TextField("You", text: $settings.playerName)
                                     .multilineTextAlignment(.trailing)
                                     .foregroundStyle(Theme.gold)
                                     .autocorrectionDisabled()
                                     .textInputAutocapitalization(.words)
-                                    .frame(maxWidth: 150)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bgBottom.opacity(0.7)))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                                    .frame(maxWidth: 160)
                             }
                         }
                     }
@@ -119,19 +125,13 @@ struct SettingsView: View {
                             .tint(Theme.gold)
                             HStack(spacing: 8) {
                                 Text("Quick pick")
-                                    .font(.caption)
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(Theme.muted)
-                                Spacer()
+                                Spacer(minLength: 4)
                                 ForEach([8080, 8081, 8000], id: \.self) { port in
-                                    Button("\(port)") {
+                                    ChipButton(title: "\(port)", selected: settings.hostPort == port) {
                                         settings.hostPort = port
-                                        Haptics.selection()
                                     }
-                                    .font(.caption.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(settings.hostPort == port ? Theme.ink : Theme.cream)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Capsule().fill(settings.hostPort == port ? Theme.gold : Theme.panelLight))
                                 }
                             }
                             Text("Default 8080. If the port is busy, Pocket Chess tries the next ports automatically and shows the port it actually uses in the lobby.")
@@ -143,7 +143,7 @@ struct SettingsView: View {
                     Panel {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(text: "About Pocket Chess")
-                            aboutRow("Version", "1.1.0 (2)")
+                            aboutRow("Version", "1.2.0 (3)")
                             aboutRow("Chess engine", "Original Swift engine, verified with perft")
                             aboutRow("Power Cards", "24 cards from the supplied reference sheet")
                             aboutRow("Art and audio", "Original generated assets")
@@ -157,7 +157,10 @@ struct SettingsView: View {
                     }
                     .buttonStyle(GoldButtonStyle(prominent: false))
                 }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 30)
             }
         }
@@ -184,14 +187,15 @@ struct SettingsView: View {
     }
 
     private func aboutRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .top, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.muted)
-                .frame(width: 104, alignment: .leading)
+                .frame(width: 96, alignment: .leading)
             Text(value)
                 .font(.caption)
                 .foregroundStyle(Theme.cream)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -207,22 +211,28 @@ struct SettingsView: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 46, height: 46)
+                    .frame(width: 42, height: 42)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
                 Text(theme.title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.cream)
-                Spacer(minLength: 0)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                Spacer(minLength: 2)
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Theme.gold)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
-            .padding(8)
+            .padding(7)
+            .frame(minHeight: 56)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.panelLight.opacity(selected ? 0.95 : 0.45)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? Theme.gold : Theme.gold.opacity(0.15), lineWidth: selected ? 1.5 : 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.96))
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 
     private func pieceThemeButton(_ theme: PieceTheme) -> some View {
@@ -233,8 +243,8 @@ struct SettingsView: View {
         } label: {
             VStack(spacing: 6) {
                 HStack(spacing: 2) {
-                    Image(theme.assetPrefix + "wK").resizable().scaledToFit().frame(height: 46)
-                    Image(theme.assetPrefix + "bQ").resizable().scaledToFit().frame(height: 46)
+                    Image(theme.assetPrefix + "wK").resizable().scaledToFit().frame(height: 44)
+                    Image(theme.assetPrefix + "bQ").resizable().scaledToFit().frame(height: 44)
                 }
                 Text(theme.title)
                     .font(.footnote.weight(.semibold))
@@ -245,6 +255,7 @@ struct SettingsView: View {
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.panelLight.opacity(selected ? 0.95 : 0.45)))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? Theme.gold : Theme.gold.opacity(0.15), lineWidth: selected ? 1.5 : 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.96))
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 }

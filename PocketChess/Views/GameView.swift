@@ -10,46 +10,44 @@ struct GameView: View {
     var body: some View {
         ZStack {
             WalnutBackground()
-            VStack(spacing: 5) {
-                topBar
-                PlayerStrip(color: session.topColor)
-                    .padding(.horizontal, 12)
-                BoardView()
-                    .padding(.horizontal, 10)
-                    .layoutPriority(1)
-                PlayerStrip(color: session.bottomColor)
-                    .padding(.horizontal, 12)
-                infoArea
-                controls
-                if session.isPower {
-                    PowerHandView()
+            GeometryReader { geometry in
+                let pendingCard = session.powerGame?.pending != nil
+                let metrics = GameLayoutMetrics(width: geometry.size.width, height: geometry.size.height,
+                                                isPower: session.isPower, pendingCard: pendingCard)
+                VStack(spacing: 4) {
+                    topBar
+                        .frame(height: metrics.compact ? GameLayoutMetrics.topBarHeight : GameLayoutMetrics.regularTopBarHeight)
+                    Spacer(minLength: 0)
+                    PlayerStrip(color: session.topColor, compact: metrics.compact)
+                        .frame(height: metrics.stripHeight)
+                        .padding(.horizontal, 12)
+                    BoardView()
+                        .frame(width: metrics.boardSide, height: metrics.boardSide)
+                        .frame(maxWidth: .infinity)
+                    PlayerStrip(color: session.bottomColor, compact: metrics.compact)
+                        .frame(height: metrics.stripHeight)
+                        .padding(.horizontal, 12)
+                    Spacer(minLength: 0)
+                    infoArea
+                        .frame(height: metrics.infoHeight)
+                    GameToolbar(items: controlItems, height: metrics.toolbarHeight)
+                    if session.isPower {
+                        PowerHandView(compact: metrics.compact, totalHeight: metrics.handHeight)
+                    }
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 4)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                .overlay(alignment: .bottom) {
+                    statusToast(metrics: metrics)
                 }
             }
-            .padding(.top, 4)
-            .padding(.bottom, 6)
 
             if session.showPromotion {
                 promotionOverlay
             }
             if let status = session.activeStatus, status.isOver {
                 GameOverOverlay(status: status)
-            }
-            if let message = session.statusMessage {
-                VStack {
-                    Spacer()
-                    Text(message)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.cream)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.danger.opacity(0.92)))
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, session.isPower ? 150 : 70)
-                    Spacer()
-                }
-                .transition(.opacity)
-                .allowsHitTesting(false)
             }
         }
         .confirmationDialog("Resign this game?", isPresented: $showResignConfirm, titleVisibility: .visible) {
@@ -73,58 +71,60 @@ struct GameView: View {
     // MARK: - Top bar
 
     private var topBar: some View {
-        HStack(spacing: 8) {
-            Button {
+        HStack(spacing: 6) {
+            PillButton(title: "Menu", icon: "chevron.left") {
                 showLeaveConfirm = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                    Text("Menu")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.gold)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Theme.panel.opacity(0.92)))
             }
-            .buttonStyle(.plain)
-            Spacer(minLength: 4)
+            .accessibilityLabel("Back to menu")
+            Spacer(minLength: 2)
             VStack(spacing: 0) {
                 Text(titleText)
                     .font(.system(.subheadline, design: .rounded).weight(.bold))
                     .foregroundStyle(Theme.cream)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.68)
                 if let subtitle = subtitleText {
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
-            Spacer(minLength: 4)
-            if session.isOnline {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(session.guestConnected ? Theme.success : Theme.gold)
-                        .frame(width: 7, height: 7)
-                    Text(session.roomCode)
-                        .font(.caption.weight(.bold).monospaced())
-                        .foregroundStyle(Theme.gold)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Theme.panel.opacity(0.92)))
-            } else {
-                Text(turnBadge)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.gold)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(Theme.panel.opacity(0.92)))
-            }
+            .layoutPriority(1)
+            Spacer(minLength: 2)
+            rightBadge
         }
         .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder
+    private var rightBadge: some View {
+        if session.isOnline {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(session.guestConnected ? Theme.success : Theme.gold)
+                    .frame(width: 7, height: 7)
+                Text(session.roomCode)
+                    .font(.caption.weight(.bold).monospaced())
+                    .foregroundStyle(Theme.gold)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(Capsule().fill(Theme.panel.opacity(0.94)))
+            .overlay(Capsule().stroke(Theme.gold.opacity(0.32), lineWidth: 1))
+        } else {
+            Text(turnBadge)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.gold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(Capsule().fill(Theme.panel.opacity(0.94)))
+                .overlay(Capsule().stroke(Theme.gold.opacity(0.32), lineWidth: 1))
+        }
     }
 
     private var titleText: String {
@@ -188,11 +188,18 @@ struct GameView: View {
         if !session.isPower {
             let log = session.moveLog
             let hint = hintText
+            let offline = session.isOnline && !session.guestConnected
             HStack(spacing: 6) {
-                Image(systemName: hint == nil ? "list.number" : "lightbulb.fill")
+                Image(systemName: hint != nil ? "lightbulb.fill" : (offline ? "wifi.slash" : "list.number"))
                     .font(.caption2)
-                    .foregroundStyle(hint == nil ? Theme.gold : Theme.hint)
-                if let hint {
+                    .foregroundStyle(hint != nil ? Theme.hint : (offline ? Theme.danger : Theme.gold))
+                if offline {
+                    Text("Opponent offline — clocks paused")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                } else if let hint {
                     Text(hint)
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Theme.hint)
@@ -218,78 +225,71 @@ struct GameView: View {
 
     // MARK: - Controls
 
-    private var controls: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if session.canUndo {
-                    controlButton("Undo", icon: "arrow.uturn.backward") {
-                        session.undo()
-                    }
-                }
-                if session.canHint {
-                    controlButton(session.hintThinking ? "Hint…" : "Hint", icon: "lightbulb.fill", tint: Theme.hint) {
-                        session.requestHint()
-                    }
-                }
-                if session.activeStatus != nil {
-                    controlButton("Flip", icon: "arrow.up.arrow.down") {
-                        session.toggleBoardOrientation()
-                    }
-                }
-                if let status = session.activeStatus, !status.isOver {
-                    drawControls
-                    controlButton("Resign", icon: "flag.fill") {
-                        showResignConfirm = true
-                    }
-                }
-                if session.isOnline && !session.guestConnected {
-                    Text("Opponent offline — clocks paused")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.gold)
-                }
-            }
-            .padding(.horizontal, 12)
+    /// Every available action. The toolbar lays them out in equal widths, so all
+    /// buttons stay visible on every screen without horizontal scrolling.
+    private var controlItems: [GameControlItem] {
+        var items: [GameControlItem] = []
+        if session.canUndo {
+            items.append(GameControlItem(id: "undo", title: "Undo", icon: "arrow.uturn.backward") {
+                session.undo()
+            })
         }
-        .frame(minHeight: 34)
-    }
-
-    @ViewBuilder
-    private var drawControls: some View {
-        if session.isOnline {
-            if session.drawOfferBy == .black {
-                controlButton("Accept Draw", icon: "hand.thumbsup.fill", tint: Theme.success) {
-                    session.requestOrAcceptDraw()
-                }
-                controlButton("Decline", icon: "hand.thumbsdown.fill") {
-                    session.declineDrawOffer()
+        if session.canHint || session.hintThinking {
+            items.append(GameControlItem(id: "hint", title: session.hintThinking ? "Hint…" : "Hint", icon: "lightbulb.fill",
+                                         tint: Theme.hint, enabled: !session.hintThinking) {
+                session.requestHint()
+            })
+        }
+        if session.activeStatus != nil {
+            items.append(GameControlItem(id: "flip", title: "Flip", icon: "arrow.up.arrow.down") {
+                session.toggleBoardOrientation()
+            })
+        }
+        if let status = session.activeStatus, !status.isOver {
+            if session.isOnline {
+                if session.drawOfferBy == .black {
+                    items.append(GameControlItem(id: "accept", title: "Accept", icon: "hand.thumbsup.fill", tint: Theme.success) {
+                        session.requestOrAcceptDraw()
+                    })
+                    items.append(GameControlItem(id: "decline", title: "Decline", icon: "hand.thumbsdown.fill") {
+                        session.declineDrawOffer()
+                    })
+                } else {
+                    items.append(GameControlItem(id: "draw", title: session.drawOfferBy == .white ? "Cancel" : "Draw", icon: "hand.raised.fill") {
+                        session.requestOrAcceptDraw()
+                    })
                 }
             } else {
-                controlButton(session.drawOfferBy == .white ? "Cancel Offer" : "Offer Draw", icon: "hand.raised.fill") {
+                items.append(GameControlItem(id: "draw", title: "Draw", icon: "hand.raised.fill") {
                     session.requestOrAcceptDraw()
-                }
+                })
             }
-        } else {
-            controlButton("Draw", icon: "hand.raised.fill") {
-                session.requestOrAcceptDraw()
-            }
+            items.append(GameControlItem(id: "resign", title: "Resign", icon: "flag.fill", tint: Theme.danger) {
+                showResignConfirm = true
+            })
         }
+        return items
     }
 
-    private func controlButton(_ title: String, icon: String, tint: Color = Theme.gold, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.caption2.weight(.bold))
-                Text(title)
+    private func statusToast(metrics: GameLayoutMetrics) -> some View {
+        Group {
+            if let message = session.statusMessage {
+                Text(message)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.cream)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.danger.opacity(0.94)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.22), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, metrics.toolbarHeight + metrics.handHeight + 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(Theme.panel.opacity(0.92)))
-            .overlay(Capsule().stroke(tint.opacity(0.35), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.2), value: session.statusMessage)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Promotion
@@ -317,21 +317,23 @@ struct GameView: View {
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(Theme.cream)
                             }
-                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.panelLight))
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.gold.opacity(0.45), lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle(scale: 0.94))
                     }
                 }
-                Button("Cancel") {
+                Button {
                     session.cancelPromotion()
+                } label: {
+                    Label("Cancel", systemImage: "xmark")
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.muted)
+                .buttonStyle(GoldButtonStyle(prominent: false, compact: true))
             }
-            .padding(18)
+            .frame(maxWidth: 340)
+            .padding(16)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.panel))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.gold.opacity(0.5), lineWidth: 1.2))
             .padding(20)
@@ -354,28 +356,87 @@ struct GameView: View {
     }
 }
 
+// MARK: - Action toolbar
+
+/// One action shown in the game toolbar.
+struct GameControlItem: Identifiable {
+    let id: String
+    let title: String
+    let icon: String
+    var tint: Color = Theme.gold
+    var enabled: Bool = true
+    let action: () -> Void
+}
+
+/// Equal-width action buttons that always fit across the screen; no scrolling needed.
+struct GameToolbar: View {
+    let items: [GameControlItem]
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(items) { item in
+                Button {
+                    Haptics.selection()
+                    item.action()
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: height < 46 ? 14 : 16, weight: .bold))
+                        Text(item.title)
+                            .font(.system(size: height < 46 ? 9.5 : 10.5, weight: .bold, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .foregroundStyle(item.tint)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(30, height - 2))
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(LinearGradient(colors: [Theme.panelLight.opacity(0.94), Theme.panel.opacity(0.96)], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(item.tint.opacity(0.34), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.93))
+                .disabled(!item.enabled)
+                .opacity(item.enabled ? 1 : 0.45)
+                .accessibilityLabel(item.title)
+            }
+            if items.isEmpty {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: height)
+    }
+}
+
 // MARK: - Player strip
 
 struct PlayerStrip: View {
     @EnvironmentObject var session: GameSession
     @EnvironmentObject var settings: AppSettings
     let color: ChessColor
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: compact ? 6 : 8) {
             ZStack {
                 Circle()
                     .fill(color == .white ? Theme.cream : Theme.bgBottom)
-                    .frame(width: 26, height: 26)
+                    .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
                     .overlay(Circle().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 Text(color == .white ? "W" : "B")
-                    .font(.caption.weight(.black))
+                    .font((compact ? Font.caption2 : Font.caption).weight(.black))
                     .foregroundStyle(color == .white ? Theme.ink : Theme.gold)
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(name)
-                        .font(.caption.weight(.bold))
+                        .font(.system(size: compact ? 11 : 12, weight: .bold))
                         .foregroundStyle(Theme.cream)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -402,8 +463,8 @@ struct PlayerStrip: View {
                 clockView
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 2 : 4)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.panel.opacity(isActive && !isOver ? 0.95 : 0.55))
@@ -458,7 +519,7 @@ struct PlayerStrip: View {
         Group {
             if captured.isEmpty {
                 Text("No captures yet")
-                    .font(.system(size: 9))
+                    .font(.system(size: compact ? 8 : 9))
                     .foregroundStyle(Theme.muted.opacity(0.85))
             } else {
                 HStack(spacing: -3) {
@@ -466,12 +527,12 @@ struct PlayerStrip: View {
                         Image(settings.pieceTheme.assetPrefix + piece.code)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 17, height: 17)
+                            .frame(width: compact ? 14 : 17, height: compact ? 14 : 17)
                     }
                 }
             }
         }
-        .frame(height: 17, alignment: .leading)
+        .frame(height: compact ? 14 : 17, alignment: .leading)
     }
 
     private var clockView: some View {
@@ -481,10 +542,10 @@ struct PlayerStrip: View {
         let running = isActive && !isOver
         let low = ms < 30_000
         return Text(text)
-            .font(.system(.subheadline, design: .rounded).weight(.bold).monospacedDigit())
+            .font(.system(compact ? .footnote : .subheadline, design: .rounded).weight(.bold).monospacedDigit())
             .foregroundStyle(running ? Theme.ink : (low ? Theme.danger : Theme.cream))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
+            .padding(.horizontal, compact ? 7 : 9)
+            .padding(.vertical, compact ? 3 : 4)
             .background(
                 Capsule().fill(running ? Theme.gold : Theme.bgBottom.opacity(0.6))
             )
@@ -496,6 +557,8 @@ struct PlayerStrip: View {
 struct PowerHandView: View {
     @EnvironmentObject var session: GameSession
     @EnvironmentObject var settings: AppSettings
+    var compact = false
+    var totalHeight: CGFloat = 0
 
     var body: some View {
         if let game = session.powerGame {
@@ -511,16 +574,21 @@ struct PowerHandView: View {
                         Text("\(actor.name)'s Power Cards")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(Theme.gold)
+                            .lineLimit(1)
                         if !canUse {
                             Text(blockedHint(actor: actor))
                                 .font(.caption2)
                                 .foregroundStyle(Theme.muted)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         Spacer(minLength: 0)
-                        Text("Each card works once per game")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Theme.muted.opacity(0.8))
+                        if !compact {
+                            Text("Each card works once per game")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Theme.muted.opacity(0.8))
+                                .lineLimit(1)
+                        }
                     }
                     .padding(.horizontal, 16)
                 }
@@ -537,9 +605,10 @@ struct PowerHandView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 2)
                 }
-                .frame(height: 98)
+                .frame(height: compact ? 82 : 98)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, compact ? 2 : 4)
+            .frame(height: totalHeight > 0 ? totalHeight : nil, alignment: .top)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Theme.panel.opacity(0.8))
@@ -585,10 +654,10 @@ struct PowerHandView: View {
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(Theme.ink)
                                     .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(Capsule().fill(LinearGradient(colors: [Theme.gold, Theme.goldDeep], startPoint: .top, endPoint: .bottom)))
+                                    .frame(minHeight: compact ? 30 : 34)
+                                    .background(Capsule().fill(Theme.goldGradient))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScaleButtonStyle(scale: 0.93))
                         }
                     }
                     if pending.allowsFinish {
@@ -599,10 +668,10 @@ struct PowerHandView: View {
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.ink)
                                 .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .frame(minHeight: compact ? 30 : 34)
                                 .background(Capsule().fill(LinearGradient(colors: [Theme.success, Theme.goldDeep], startPoint: .top, endPoint: .bottom)))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle(scale: 0.93))
                     }
                     Button {
                         session.powerCancelCard()
@@ -611,15 +680,15 @@ struct PowerHandView: View {
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.cream)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .frame(minHeight: compact ? 30 : 34)
                             .background(Capsule().fill(Theme.panelLight))
                             .overlay(Capsule().stroke(Theme.gold.opacity(0.35), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle(scale: 0.93))
                 }
                 .padding(.horizontal, 16)
             }
-            .frame(height: 34)
+            .frame(height: compact ? 32 : 34)
         }
     }
 
@@ -633,7 +702,7 @@ struct PowerHandView: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 54, height: 72)
+                    .frame(width: compact ? 46 : 54, height: compact ? 60 : 72)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -652,18 +721,18 @@ struct PowerHandView: View {
                     }
                     .shadow(color: isPendingCard ? Theme.gold.opacity(0.7) : .clear, radius: 6)
                 Text(card.name)
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .font(.system(size: compact ? 8 : 8.5, weight: .bold, design: .rounded))
                     .foregroundStyle(isPendingCard ? Theme.gold : Theme.cream.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .frame(width: 60)
+                    .frame(width: compact ? 54 : 60)
             }
             .opacity(used ? 0.38 : (enabled ? 1 : 0.62))
             .saturation(used ? 0 : 1)
             .scaleEffect(isPendingCard ? 1.05 : 1)
             .animation(.easeOut(duration: 0.16), value: isPendingCard)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
         .disabled(!enabled)
     }
 }
@@ -680,53 +749,66 @@ struct GameOverOverlay: View {
             Color.black.opacity(0.72)
                 .ignoresSafeArea()
             GameOverConfetti(active: status.winner != nil)
-            VStack(spacing: 12) {
-                Image(systemName: iconName)
-                    .font(.system(size: 42, weight: .bold))
-                    .foregroundStyle(Theme.gold)
-                    .shadow(color: Theme.gold.opacity(0.5), radius: 8)
-                    .scaleEffect(celebrate ? 1.0 : 0.5)
-                    .opacity(celebrate ? 1 : 0)
-                Text(headline)
-                    .font(.system(.title, design: .rounded).weight(.black))
-                    .foregroundStyle(Theme.cream)
-                    .multilineTextAlignment(.center)
-                Text(status.title)
-                    .font(.headline)
-                    .foregroundStyle(Theme.gold)
-                Text(status.detail)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 9) {
-                    Button {
-                        session.playAgain()
-                    } label: {
-                        Label(againTitle, systemImage: "arrow.counterclockwise")
-                    }
-                    .buttonStyle(GoldButtonStyle())
-                    Button {
-                        session.leaveGame()
-                    } label: {
-                        Label(menuTitle, systemImage: "house.fill")
-                    }
-                    .buttonStyle(GoldButtonStyle(prominent: false))
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView(showsIndicators: false) {
+                    card
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.top, 6)
             }
-            .padding(22)
-            .frame(maxWidth: 340)
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.panel))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.gold.opacity(0.55), lineWidth: 1.5))
-            .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
-            .padding(22)
         }
         .onAppear {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.58)) {
                 celebrate = true
             }
         }
+    }
+
+    private var card: some View {
+        VStack(spacing: 12) {
+            Image(systemName: iconName)
+                .font(.system(size: 42, weight: .bold))
+                .foregroundStyle(Theme.gold)
+                .shadow(color: Theme.gold.opacity(0.5), radius: 8)
+                .scaleEffect(celebrate ? 1.0 : 0.5)
+                .opacity(celebrate ? 1 : 0)
+            Text(headline)
+                .font(.system(.title, design: .rounded).weight(.black))
+                .foregroundStyle(Theme.cream)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Text(status.title)
+                .font(.headline)
+                .foregroundStyle(Theme.gold)
+                .multilineTextAlignment(.center)
+            Text(status.detail)
+                .font(.subheadline)
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 9) {
+                Button {
+                    session.playAgain()
+                } label: {
+                    Label(againTitle, systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(GoldButtonStyle())
+                Button {
+                    session.leaveGame()
+                } label: {
+                    Label(menuTitle, systemImage: "house.fill")
+                }
+                .buttonStyle(GoldButtonStyle(prominent: false))
+            }
+            .padding(.top, 6)
+        }
+        .padding(22)
+        .frame(maxWidth: 340)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.gold.opacity(0.55), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
+        .padding(22)
     }
 
     private var againTitle: String {

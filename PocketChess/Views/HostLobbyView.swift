@@ -9,6 +9,7 @@ struct HostLobbyView: View {
     @State private var password = ""
     @State private var showWiFiQR = false
     @State private var copiedURL = false
+    @State private var copiedAddress: String? = nil
 
     var body: some View {
         ZStack {
@@ -34,7 +35,10 @@ struct HostLobbyView: View {
                     }
                     .buttonStyle(GoldButtonStyle(prominent: false))
                 }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 30)
             }
         }
@@ -46,19 +50,23 @@ struct HostLobbyView: View {
     // MARK: - Sections
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.hostingMode == .power ? "Host Power Chess" : "Host Match")
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .foregroundStyle(Theme.cream)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
                 Text("Waiting for your opponent to join from Safari")
                     .font(.caption)
                     .foregroundStyle(Theme.muted)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            statusPill
+            Spacer(minLength: 4)
+            statusPill.fixedSize()
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     private var statusPill: some View {
@@ -88,6 +96,8 @@ struct HostLobbyView: View {
                     .tracking(6)
                     .foregroundStyle(Theme.gold)
                     .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text("The guest only needs the QR code or link below. No app or internet connection is required.")
                     .font(.caption2)
                     .foregroundStyle(Theme.muted)
@@ -138,7 +148,7 @@ struct HostLobbyView: View {
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 220, height: 220)
+                        .frame(maxWidth: 220, maxHeight: 220)
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white))
                         .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
@@ -185,20 +195,14 @@ struct HostLobbyView: View {
                             .foregroundStyle(Theme.cream)
                             .textSelection(.enabled)
                             .lineLimit(3)
-                            .minimumScaleFactor(0.8)
-                        Spacer(minLength: 0)
-                        Button {
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        PillButton(icon: copiedURL ? "checkmark" : "doc.on.doc", tint: copiedURL ? Theme.success : Theme.gold) {
                             UIPasteboard.general.string = primary
                             copiedURL = true
                             Haptics.notify(.success)
-                        } label: {
-                            Image(systemName: copiedURL ? "checkmark" : "doc.on.doc")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(Theme.gold)
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(Theme.panelLight))
                         }
-                        .buttonStyle(.plain)
+                        .accessibilityLabel("Copy join link")
                     }
                     Text("Type this link into the opponent's Safari address bar if the camera cannot scan the QR code.")
                         .font(.caption2)
@@ -212,32 +216,61 @@ struct HostLobbyView: View {
 
                 if session.hostAddresses.count > 1 {
                     SectionTitle(text: "Other addresses")
-                    ForEach(session.hostAddresses) { address in
-                        HStack(spacing: 8) {
-                            Text("\(address.family) · \(address.interface)\(address.isLikelyHotspot ? " · hotspot" : "")")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Theme.gold)
-                                .frame(width: 122, alignment: .leading)
-                            Text("http://\(address.urlHost):\(session.hostPort)/join/\(session.roomCode)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(Theme.cream.opacity(0.85))
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.7)
-                            Spacer(minLength: 0)
+                    VStack(spacing: 8) {
+                        ForEach(session.hostAddresses) { address in
+                            addressRow(address)
                         }
                     }
                 }
-                HStack {
+                HStack(spacing: 6) {
                     Text("Port \(session.hostPort)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(Theme.muted)
-                    Spacer()
-                    Text("Host plays White · Guest plays Black · 10 min per side")
+                    Spacer(minLength: 4)
+                    Text("Host: White · Guest: Black · 10 min")
                         .font(.caption2)
                         .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
         }
+    }
+
+    private func addressRow(_ address: NetworkAddress) -> some View {
+        let url = "http://\(address.urlHost):\(session.hostPort)/join/\(session.roomCode)"
+        let copied = copiedAddress == url
+        return Button {
+            UIPasteboard.general.string = url
+            copiedAddress = url
+            Haptics.notify(.success)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(address.family) · \(address.interface)\(address.isLikelyHotspot ? " · hotspot" : "")")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Theme.gold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(url)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.cream.opacity(0.88))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(copied ? Theme.success : Theme.gold)
+                    .padding(.top, 2)
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bgBottom.opacity(0.45)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.gold.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(PressScaleButtonStyle(scale: 0.98))
+        .accessibilityLabel("Copy \(address.family) address")
     }
 
     private var howToPanel: some View {
@@ -317,7 +350,7 @@ struct HostLobbyView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 170, height: 170)
+                            .frame(maxWidth: 180, maxHeight: 180)
                             .padding(10)
                             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
                             .frame(maxWidth: .infinity)

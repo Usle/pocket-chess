@@ -489,3 +489,57 @@ final class GameSessionTests: XCTestCase {
         XCTAssertTrue(reloaded.visualEffects)
     }
 }
+
+/// Layout math must keep every game-screen section inside the safe area on all iPhone sizes.
+final class LayoutMetricsTests: XCTestCase {
+    private let devices: [(name: String, width: CGFloat, height: CGFloat)] = [
+        ("iPhone SE", 375, 647),
+        ("iPhone 13 mini", 375, 728),
+        ("iPhone 15", 393, 759),
+        ("iPhone 15 Pro Max", 430, 839),
+        ("iPhone 16 Pro Max", 440, 860),
+        ("Narrow small phone", 320, 568)
+    ]
+
+    func testBoardFitsEveryScreenInEveryMode() {
+        for device in devices {
+            for isPower in [false, true] {
+                for pending in [false, true] {
+                    if pending && !isPower { continue }
+                    let metrics = GameLayoutMetrics(width: device.width, height: device.height,
+                                                    isPower: isPower, pendingCard: pending)
+                    let label = "\(device.name) power=\(isPower) pending=\(pending)"
+                    XCTAssertGreaterThanOrEqual(metrics.boardSide, GameLayoutMetrics.minimumBoard, label)
+                    XCTAssertLessThanOrEqual(metrics.boardSide, device.width - metrics.sidePadding * 2 + 0.001, label)
+                    XCTAssertLessThanOrEqual(metrics.boardSide + metrics.fixedOverhead, device.height + 0.001, label)
+                }
+            }
+        }
+    }
+
+    func testCompactLayoutOnlyOnSmallScreens() {
+        XCTAssertTrue(GameLayoutMetrics(width: 375, height: 647, isPower: false).compact)
+        XCTAssertTrue(GameLayoutMetrics(width: 320, height: 568, isPower: false).compact)
+        XCTAssertFalse(GameLayoutMetrics(width: 393, height: 759, isPower: false).compact)
+        XCTAssertFalse(GameLayoutMetrics(width: 440, height: 860, isPower: true, pendingCard: true).compact)
+    }
+
+    func testToolbarAndHandHeightsAreStable() {
+        let standard = GameLayoutMetrics(width: 375, height: 647, isPower: false)
+        XCTAssertEqual(standard.handHeight, 0)
+        XCTAssertGreaterThanOrEqual(standard.toolbarHeight, 42)
+        XCTAssertGreaterThanOrEqual(standard.stripHeight, 36)
+        XCTAssertGreaterThanOrEqual(standard.infoHeight, 20)
+
+        let power = GameLayoutMetrics(width: 393, height: 759, isPower: true)
+        let pending = GameLayoutMetrics(width: 393, height: 759, isPower: true, pendingCard: true)
+        XCTAssertGreaterThan(power.handHeight, 0)
+        XCTAssertGreaterThan(pending.handHeight, power.handHeight)
+        XCTAssertLessThan(pending.boardSide, power.boardSide)
+    }
+
+    func testBoardUsesFullWidthOnTallScreens() {
+        let metrics = GameLayoutMetrics(width: 393, height: 759, isPower: false)
+        XCTAssertEqual(metrics.boardSide, 393 - metrics.sidePadding * 2, accuracy: 0.001)
+    }
+}

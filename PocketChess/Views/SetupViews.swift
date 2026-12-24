@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AISetupView: View {
     @EnvironmentObject var session: GameSession
+    @EnvironmentObject var settings: AppSettings
     @State private var difficulty: AIDifficulty = .intermediate
     @State private var color: ChessColor = .white
 
@@ -32,7 +33,10 @@ struct AISetupView: View {
                     .buttonStyle(GoldButtonStyle())
                     .padding(.top, 4)
                 }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
         }
@@ -42,6 +46,7 @@ struct AISetupView: View {
         let selected = difficulty == level
         return Button {
             difficulty = level
+            Haptics.selection()
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -63,10 +68,11 @@ struct AISetupView: View {
                     .foregroundStyle(selected ? Theme.gold : Theme.muted.opacity(0.45))
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.opacity(selected ? 1 : 0.55)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? AnyShapeStyle(Theme.panelGradient) : AnyShapeStyle(Theme.panel.opacity(0.55))))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? Theme.gold : Theme.gold.opacity(0.16), lineWidth: selected ? 1.6 : 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.98))
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 
     private func colorCard(_ side: ChessColor, code: String) -> some View {
@@ -76,23 +82,29 @@ struct AISetupView: View {
             Haptics.selection()
         } label: {
             VStack(spacing: 6) {
-                Image("piece_gilded_" + code)
+                Image(settings.pieceTheme.assetPrefix + code)
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 54)
+                    .frame(height: 52)
                 Text(side == .white ? "White" : "Black")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.cream)
                 Text(side == .white ? "Moves first" : "Moves second")
                     .font(.caption2)
                     .foregroundStyle(Theme.muted)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.gold)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.panel.opacity(selected ? 1 : 0.55)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? AnyShapeStyle(Theme.panelGradient) : AnyShapeStyle(Theme.panel.opacity(0.55))))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? Theme.gold : Theme.gold.opacity(0.16), lineWidth: selected ? 1.6 : 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.97))
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 }
 
@@ -195,8 +207,12 @@ struct PowerSetupView: View {
                         .font(.caption2)
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
         }
@@ -221,7 +237,7 @@ struct PowerSetupView: View {
 struct CardCollectionView: View {
     @EnvironmentObject var session: GameSession
     @State private var detail: PowerCard?
-    private let columns = [GridItem(.adaptive(minimum: 98), spacing: 10)]
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 10)]
 
     var body: some View {
         ZStack {
@@ -238,9 +254,10 @@ struct CardCollectionView: View {
                             LazyVGrid(columns: columns, spacing: 10) {
                                 ForEach(cards) { card in
                                     Button {
+                                        Haptics.selection()
                                         detail = card
                                     } label: {
-                                        VStack(spacing: 4) {
+                                        VStack(spacing: 5) {
                                             Image(card.assetName)
                                                 .resizable()
                                                 .interpolation(.high)
@@ -248,19 +265,25 @@ struct CardCollectionView: View {
                                                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                                 .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                                             Text(card.name)
-                                                .font(.caption2.weight(.semibold))
+                                                .font(.caption2.weight(.bold))
                                                 .foregroundStyle(Theme.cream)
                                                 .lineLimit(1)
                                                 .minimumScaleFactor(0.7)
                                         }
+                                        .padding(6)
+                                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.panel.opacity(0.60)))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.gold.opacity(0.18), lineWidth: 1))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PressScaleButtonStyle(scale: 0.95))
                                 }
                             }
                         }
                     }
                 }
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
         }
@@ -283,7 +306,7 @@ struct CardDetailSheet: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
-                        .frame(maxHeight: 360)
+                        .frame(maxHeight: 320)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
                     VStack(spacing: 6) {
@@ -320,6 +343,8 @@ struct CardDetailSheet: View {
                     }
                     .buttonStyle(GoldButtonStyle(prominent: false))
                 }
+                .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
             }
@@ -336,7 +361,7 @@ struct DeckBuilderView: View {
     @EnvironmentObject var settings: AppSettings
     @State private var selection: [String] = []
     @State private var loaded = false
-    private let columns = [GridItem(.adaptive(minimum: 92), spacing: 10)]
+    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 10)]
 
     var body: some View {
         ZStack {
@@ -374,13 +399,17 @@ struct DeckBuilderView: View {
                         Button(role: .destructive) {
                             settings.customDeck = []
                             selection = []
+                            Haptics.notify(.warning)
                         } label: {
                             Label("Clear Saved Deck", systemImage: "trash")
                         }
                         .buttonStyle(GoldButtonStyle(prominent: false))
                     }
                 }
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
         }
@@ -416,7 +445,7 @@ struct DeckBuilderView: View {
                                         .offset(x: 4, y: -4)
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle(scale: 0.93))
                     }
                 }
             }
@@ -480,7 +509,8 @@ struct DeckBuilderView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
+        .animation(.easeOut(duration: 0.14), value: selected)
     }
 
     private func saveDeck() {
