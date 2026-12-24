@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "1.1.0"
+  VERSION: "1.2.0"
 
 jobs:
   build-test-release:
@@ -92,7 +92,7 @@ jobs:
           name: PocketChess-${{ env.VERSION }}-unsigned-ipa
           if-no-files-found: warn
           path: |
-            build/PocketChess-1.1.0-unsigned.ipa
+            build/PocketChess-1.2.0-unsigned.ipa
             build/test-summary.txt
             build/IPA-SHA256.txt
       - name: Publish GitHub Release
@@ -214,7 +214,7 @@ jobs:
         with:
           name: PocketChess-${{ env.VERSION }}-signed-ipa
           path: |
-            build/PocketChess-1.1.0-signed.ipa
+            build/PocketChess-1.2.0-signed.ipa
             build/SIGNED-IPA-SHA256.txt
       - name: Attach signed IPA to the release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
