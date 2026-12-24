@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "card_king_last_stand.png",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
