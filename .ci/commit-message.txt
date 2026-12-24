@@ -1,1 +1,0 @@
-feat: Pocket Chess 1.2.0 - 3D cards, smaller buttons, fixed touch controls
