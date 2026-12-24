@@ -123,6 +123,10 @@ final class AppSettings: ObservableObject {
     }
 
     func refreshMusic() {
-        SoundManager.shared.refreshMusic(enabled: musicEnabled, volume: soundVolume)
+        let enabled = musicEnabled
+        let volume = soundVolume
+        Task { @MainActor in
+            SoundManager.shared.refreshMusic(enabled: enabled, volume: volume)
+        }
     }
 }

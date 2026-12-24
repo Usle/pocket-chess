@@ -162,7 +162,7 @@ final class MatchServer {
                 }
                 return
             }
-            let headData = client.buffer.subdata(in: 0..<terminator.lowerBound)
+            let headData = client.buffer.subdata(in: 0..<terminator.upperBound)
             client.buffer.removeSubrange(0..<terminator.upperBound)
             guard let request = HTTPParser.parseHead(headData) else {
                 sendHTTP(client, status: 400, reason: "Bad Request", contentType: "text/plain; charset=utf-8",
