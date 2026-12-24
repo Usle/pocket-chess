@@ -64,6 +64,9 @@ final class GameSession: ObservableObject {
     @Published var guestConnected = false
     @Published var serverRunning = false
     @Published var serverError: String?
+    @Published var serverNotice: String?
+    @Published var localNetworkStatus: LocalNetworkPermission.Status = .unavailable
+    @Published var selectedJoinAddressID: String?
     @Published var hostPort: UInt16 = 0
     @Published var whiteMs = 600_000
     @Published var blackMs = 600_000
@@ -81,6 +84,7 @@ final class GameSession: ObservableObject {
     private var matchStarted = false
     private var snapshotRevision = 0
     private var server: MatchServer?
+    private let localNetworkPermission = LocalNetworkPermission()
     private var clockTimer: Timer?
     private var lastClockDate: Date?
     private var aiTask: Task<Void, Never>?
@@ -278,6 +282,9 @@ final class GameSession: ObservableObject {
         guestConnected = false
         serverRunning = false
         serverError = nil
+        serverNotice = nil
+        selectedJoinAddressID = nil
+        localNetworkStatus = .checking
         server?.stop()
         server = nil
 
@@ -301,6 +308,7 @@ final class GameSession: ObservableObject {
         resetInteraction()
         roomCode = Self.makeRoomCode()
         hostPort = UInt16(clamping: AppSettings.shared.hostPort)
+        selectedJoinAddressID = nil
         refreshNetworkInfo()
 
         let server = MatchServer()
@@ -327,6 +335,7 @@ final class GameSession: ObservableObject {
         screen = .hostLobby
         setWakeLock(true)
         sound("card")
+        checkLocalNetwork()
     }
 
     func cancelHosting() {
@@ -343,10 +352,14 @@ final class GameSession: ObservableObject {
 
     private func stopHosting() {
         teardownServer()
+        localNetworkPermission.cancel()
         server = nil
         serverRunning = false
         guestConnected = false
         serverError = nil
+        serverNotice = nil
+        localNetworkStatus = .unavailable
+        selectedJoinAddressID = nil
         stopClockTimer()
         setWakeLock(false)
         roomCode = ""
@@ -375,14 +388,21 @@ final class GameSession: ObservableObject {
         case .starting:
             serverRunning = false
             serverError = nil
+            serverNotice = nil
         case .running(let port):
             serverRunning = true
             hostPort = port
             serverError = nil
+            serverNotice = nil
             refreshNetworkInfo()
+        case .waiting(let message):
+            serverRunning = false
+            serverError = nil
+            serverNotice = message
         case .failed(let message):
             serverRunning = false
             serverError = message
+            serverNotice = nil
         }
     }
 
@@ -415,21 +435,51 @@ final class GameSession: ObservableObject {
         let addresses = NetworkInfo.addresses()
         hostAddresses = addresses
         let port = hostPort == 0 ? UInt16(clamping: AppSettings.shared.hostPort) : hostPort
-        var urls: [String] = []
+        var targets: [(address: NetworkAddress, url: String)] = []
         if !roomCode.isEmpty {
             for address in addresses {
                 let url = NetworkInfo.joinURL(for: address, port: port, room: roomCode)
-                if !urls.contains(url) {
-                    urls.append(url)
+                if !targets.contains(where: { $0.url == url }) {
+                    targets.append((address, url))
                 }
             }
         }
-        joinURLs = urls
-        primaryJoinURL = urls.first
-        if let primary = urls.first {
+        joinURLs = targets.map { $0.url }
+        if let selected = selectedJoinAddressID,
+           let match = targets.first(where: { $0.address.id == selected }) {
+            primaryJoinURL = match.url
+        } else {
+            selectedJoinAddressID = targets.first?.address.id
+            primaryJoinURL = targets.first?.url
+        }
+        if let primary = primaryJoinURL {
             qrImage = QRCodeGenerator.image(from: primary)
         } else {
             qrImage = nil
+        }
+    }
+
+    /// Switches the QR code and join link to another network address shown in
+    /// the lobby, for example from Wi-Fi to Personal Hotspot.
+    func selectJoinAddress(_ address: NetworkAddress) {
+        selectedJoinAddressID = address.id
+        refreshNetworkInfo()
+        Haptics.selection()
+    }
+
+    /// Runs the Bonjour preflight that makes iOS show its Local Network alert
+    /// and tells the lobby whether access is allowed or denied.
+    func checkLocalNetwork() {
+        guard hostingMode != nil else { return }
+        localNetworkStatus = .checking
+        localNetworkPermission.check { [weak self] status in
+            Task { @MainActor in
+                guard let self, self.hostingMode != nil else { return }
+                self.localNetworkStatus = status
+                if status == .allowed {
+                    self.refreshNetworkInfo()
+                }
+            }
         }
     }
 

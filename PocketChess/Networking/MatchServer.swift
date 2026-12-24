@@ -9,6 +9,7 @@ final class MatchServer {
         case idle
         case starting
         case running(UInt16)
+        case waiting(String)
         case failed(String)
     }
 
@@ -81,7 +82,6 @@ final class MatchServer {
         }
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
-        parameters.includePeerToPeer = true
         do {
             let listener = try NWListener(using: parameters, on: nwPort)
             listener.newConnectionHandler = { [weak self] connection in
@@ -96,14 +96,18 @@ final class MatchServer {
                     self.publish(.running(actual))
                 case .failed(let error):
                     self.log("listener failed on \(port): \(error.localizedDescription)")
-                    if self.attemptsLeft > 0, port < 65_000 {
-                        self.attemptsLeft -= 1
-                        self.startListener(port: port + 1)
+                    if self.isAddressInUse(error) {
+                        self.retryNextPort(from: port)
                     } else {
                         self.publish(.failed(error.localizedDescription))
                     }
                 case .waiting(let error):
                     self.log("listener waiting on \(port): \(error.localizedDescription)")
+                    if self.isAddressInUse(error) {
+                        self.retryNextPort(from: port)
+                    } else {
+                        self.publish(.waiting(error.localizedDescription))
+                    }
                 default:
                     break
                 }
@@ -113,6 +117,28 @@ final class MatchServer {
         } catch {
             publish(.failed(error.localizedDescription))
         }
+    }
+
+    private func isAddressInUse(_ error: NWError) -> Bool {
+        if case .posix(let code) = error {
+            return code == .EADDRINUSE
+        }
+        return false
+    }
+
+    /// A busy port can leave a listener in the `waiting` state forever, so try
+    /// the next port and tell the lobby which port was actually bound.
+    private func retryNextPort(from port: UInt16) {
+        guard attemptsLeft > 0, port < 65_000 else {
+            publish(.failed("No free port was found. Change the host port in Settings and try again."))
+            return
+        }
+        attemptsLeft -= 1
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
+        listener?.cancel()
+        listener = nil
+        startListener(port: port + 1)
     }
 
     // MARK: - Connections

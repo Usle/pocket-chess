@@ -33,12 +33,12 @@ struct BoardView: View {
                 }
             }
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Theme.gold.opacity(0.55), lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.55), lineWidth: 1.3)
             )
-            .shadow(color: .black.opacity(0.5), radius: 10, y: 5)
+            .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
             .modifier(ShakeEffect(amount: shakeAmount, animatableData: shakeProgress))
             .onChange(of: session.effect?.id) { _, _ in
                 guard let effect = session.effect, settings.visualEffects, effect.kind.shake > 0 else { return }

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "pocket-chess-source.zip"
-INCLUDE = ["README.md", "LICENSE", "REFERENCE.jpeg", ".gitignore", ".github", "docs", "PocketChess", "PocketChess.xcodeproj", "PocketChessTests", "tools", "WebAssets"]
+INCLUDE = ["README.md", "LICENSE", "REFERENCE.jpeg", ".gitignore", ".github", "Config", "docs", "PocketChess", "PocketChess.xcodeproj", "PocketChessTests", "tools", "WebAssets"]
 EXCLUDE_PARTS = {".DS_Store", "__pycache__", ".git", "xcuserdata", "node_modules"}
 
 

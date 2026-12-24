@@ -20,13 +20,28 @@ struct NetworkAddress: Identifiable, Hashable {
 
     var isWiFi: Bool { interface.hasPrefix("en") }
 
+    var isLinkLocal: Bool { address.lowercased().hasPrefix("fe80") }
+
+    /// Short label so the host can pick the link for the network the guest uses.
+    var shortLabel: String {
+        let network = isLikelyHotspot ? "Hotspot" : (isWiFi ? "Wi-Fi" : interface)
+        if isLinkLocal { return "\(network) IPv6 link" }
+        return family == "IPv6" ? "\(network) IPv6" : network
+    }
+
     /// Host part for use inside a URL (IPv6 needs brackets).
-    var urlHost: String { family == "IPv6" ? "[\(address)]" : address }
+    /// Link-local IPv6 needs a zone; iPhone Wi-Fi clients use en0.
+    var urlHost: String {
+        guard family == "IPv6" else { return address }
+        if isLinkLocal { return "[\(address)%25en0]" }
+        return "[\(address)]"
+    }
 }
 
 enum NetworkInfo {
-    /// Every active, non-loopback IPv4/IPv6 address, ordered with the most
-    /// useful Wi-Fi IPv4 address first.
+    /// Local Wi-Fi and Personal Hotspot addresses, ordered with the most useful
+    /// Wi-Fi IPv4 address first. Cellular, VPN and peer-to-peer interfaces are
+    /// left out because the Safari guest cannot reach them.
     static func addresses() -> [NetworkAddress] {
         var results: [NetworkAddress] = []
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -38,22 +53,20 @@ enum NetworkInfo {
             let name = String(cString: current.pointee.ifa_name)
             let isUp = (flags & IFF_UP) != 0
             let isLoopback = (flags & IFF_LOOPBACK) != 0
-            if isUp, !isLoopback, let address = current.pointee.ifa_addr {
+            if isUp, !isLoopback, isLocalInterface(name), let address = current.pointee.ifa_addr {
                 let family = Int32(address.pointee.sa_family)
                 if family == AF_INET || family == AF_INET6 {
                     var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     let length = socklen_t(address.pointee.sa_len)
                     let code = getnameinfo(address, length, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
                     if code == 0 {
-                        let text = String(cString: host)
-                        let lower = text.lowercased()
-                        let linkLocal = lower.hasPrefix("fe80")
-                        if family == AF_INET || !linkLocal {
-                            let familyName = family == AF_INET ? "IPv4" : "IPv6"
-                            let entry = NetworkAddress(interface: name, address: text, family: familyName)
-                            if !results.contains(entry) {
-                                results.append(entry)
-                            }
+                        let raw = String(cString: host)
+                        // getnameinfo can append a zone such as "fe80::1%en0".
+                        let text = raw.split(separator: "%").first.map(String.init) ?? raw
+                        let familyName = family == AF_INET ? "IPv4" : "IPv6"
+                        let entry = NetworkAddress(interface: name, address: text, family: familyName)
+                        if !results.contains(entry) {
+                            results.append(entry)
                         }
                     }
                 }
@@ -63,15 +76,23 @@ enum NetworkInfo {
         return results.sorted { rank($0) < rank($1) }
     }
 
+    /// Interfaces that can carry local-network traffic: Wi-Fi (en*) and the
+    /// Personal Hotspot bridge (bridge*, ap*).
+    private static func isLocalInterface(_ name: String) -> Bool {
+        name.hasPrefix("en") || name.hasPrefix("bridge") || name.hasPrefix("ap")
+    }
+
     private static func rank(_ entry: NetworkAddress) -> Int {
         var score = 50
-        if entry.family == "IPv4" { score -= 12 }
-        if entry.interface == "en0" {
+        if entry.family == "IPv4" {
+            score -= 12
+        } else if entry.isLinkLocal {
+            score += 18
+        }
+        if entry.isWiFi {
             score -= 20
-        } else if entry.interface.hasPrefix("en") {
-            score -= 15
         } else if entry.isLikelyHotspot {
-            score -= 8
+            score -= 14
         }
         return score
     }

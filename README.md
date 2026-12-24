@@ -5,11 +5,11 @@ A complete, offline-first chess app for iPhone, written in SwiftUI with no third
 - Standard chess with full rules: castling, en passant, promotion, check, checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material, resign, draw, timeout, undo in local play and against the AI, plus a Hint button that draws the engine's suggestion for the side to play.
 - Five genuinely different AI levels: Beginner, Casual, Intermediate, Advanced and Expert (iterative deepening negamax with alpha-beta pruning, quiescence search and MVV-LVA ordering at the higher levels).
 - **Power Chess**: 24 cards in six categories (King, Rook, Queen, Bishop, Knight, Pawn). Quick Play deals one random card per category; Custom Deck lets you save six unique cards. Every card is validated by the host, resolves step by step, can be cancelled before it finishes, and has artwork and sound.
-- **Offline local multiplayer**: the host iPhone runs an HTTP + WebSocket server on your Wi-Fi or Personal Hotspot. The opponent opens a QR link in Safari; nothing is installed on their device, and no internet connection is used.
+- **Offline local multiplayer**: the host iPhone runs an HTTP + WebSocket server on your Wi-Fi or Personal Hotspot. The opponent opens a QR link in Safari; nothing is installed on their device, and no internet connection is used. The lobby asks iOS for Local Network access, shows a clear warning with an Open Settings button if it is off, and lets you pick which network link (Wi-Fi, Hotspot or IPv6) the QR code uses.
 - **Board effects**: layered SwiftUI effects for every move, capture, castle, promotion, check and Power Card — expanding rings, sparks, light streaks, shield hexagons, hit flashes, a pulsing check glow, confetti for wins and a damped screen shake. A floating label shows the notation or card name. The Safari guest page plays matching shake, flash and banner effects.
 - Original artwork and audio: two piece themes, six board themes (four hardwood, two marble: Obsidian and Jade), a carved stone wall block, 24 card images cropped from the supplied reference sheet, an app icon, a menu illustration, 15 synthesized sound effects and a seamless ambient music loop.
 - **Play aids**: a Flip button rotates the board view in every mode, the Hint button queries the engine in local and AI standard games, and each Power Card shows its name under the art in the hand.
-- **Interface**: one shared button system with press feedback and haptics, an equal-width action toolbar under the board, and layout math (`GameLayoutMetrics`) that measures the screen so the board, player strips, toolbar, Power hand and dialogs fit every iPhone from SE to Pro Max. The Safari guest page has matching touch targets, safe-area padding and small-screen rules.
+- **Compact centered interface**: every screen uses one centered column with compact buttons, panels, headers and text. One shared button system adds press feedback and haptics. `GameLayoutMetrics` keeps the board, player strips, centered action toolbar, Power hand and dialogs inside one phone screen, from iPhone SE to Pro Max. The Safari guest page uses the same compact centered layout and keeps its buttons visible in every mode, including Power Chess prompts.
 - Settings for board theme, piece theme, sound, music, volume, haptics, legal-move indicators, coordinates, piece animation, visual effects and screen shake, player name and host port.
 
 ## Requirements
@@ -34,18 +34,21 @@ The same steps run in GitHub Actions (`.github/workflows/ios.yml`): verify asset
 
 The release IPA is built from the iOS device SDK but is **not signed**. iOS will not install it as downloaded. To run it on a real iPhone:
 
-1. Download `PocketChess-1.2.0-unsigned.ipa` from the GitHub Release.
+1. Download `PocketChess-1.2.1-unsigned.ipa` from the GitHub Release.
 2. Sign it with your own Apple ID using a sideloading tool such as AltStore, SideStore or Sideloadly (free Apple IDs give 7-day provisioning that you refresh), or
 3. Clone this repository, open `PocketChess.xcodeproj` in Xcode, choose your team under *Signing & Capabilities* and run on your device.
 
-If repository secrets for signing are added later, the workflow builds a signed IPA too: set `SIGNING_CERTIFICATE_P12` (base64 of a `.p12` certificate), `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` (base64 of a `.mobileprovision` file) and `SIGNING_TEAM_ID`. When all four secrets exist, the optional `Signed IPA` job exports `PocketChess-1.2.0-signed.ipa` and attaches it to the release. Without secrets the workflow publishes only the unsigned IPA.
+If repository secrets for signing are added later, the workflow builds a signed IPA too: set `SIGNING_CERTIFICATE_P12` (base64 of a `.p12` certificate), `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` (base64 of a `.mobileprovision` file) and `SIGNING_TEAM_ID`. When all four secrets exist, the optional `Signed IPA` job exports `PocketChess-1.2.1-signed.ipa` and attaches it to the release. Without secrets the workflow publishes only the unsigned IPA.
 
 ## Play offline against a friend
 
 1. On the host iPhone, connect to Wi-Fi (or turn on Personal Hotspot) and choose **Host Match** or **Power Chess → Host Online Match**.
-2. The lobby shows a room code, a QR code and one or more join links. The host plays White and the guest plays Black.
-3. On the guest iPhone, scan the QR code with the Camera app and open the link in Safari (or type the link into Safari). The board appears as soon as the page connects.
-4. Keep the host app in the foreground. The screen stays awake, the board pauses if the guest leaves Safari, and the guest can return to the link to resume the same game.
+2. When iPhone asks for **Local Network** access, tap **Allow**. If it was turned off before, the lobby shows a warning and an **Open Settings** button (Settings → Privacy & Security → Local Network → Pocket Chess).
+3. Keep both devices on the same Wi-Fi, or join the guest to the host's Personal Hotspot. The lobby shows the room code, a QR code and the join link. If more than one network address exists, tap **Wi-Fi**, **Hotspot** or the IPv6 chip so the QR code points at the network the guest uses.
+4. On the guest iPhone, scan the QR code with the Camera app and open the link in Safari (or type the link into Safari). The board appears as soon as the page connects. The host plays White and the guest plays Black.
+5. Keep the host app in the foreground. The screen stays awake, the board pauses if the guest leaves Safari, and the guest can return to the link to resume the same game.
+
+If the guest sees "cannot open the page": check that the guest joined the same Wi-Fi or hotspot, confirm Local Network is on for Pocket Chess, and try another link chip in the lobby (for example Hotspot instead of Wi-Fi, or the IPv6 link on iOS 18 hotspots). The lobby has a Refresh button to reload addresses and the permission state.
 
 See [docs/NETWORKING.md](docs/NETWORKING.md) for the protocol and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
 
@@ -64,12 +67,13 @@ Read [docs/POWER_CARDS.md](docs/POWER_CARDS.md) for all 24 cards with their orig
 | --- | --- |
 | `PocketChess/Engine/` | Pure Swift chess rules, position, game state and AI |
 | `PocketChess/Power/` | Card catalog, deck builder and the complete Power Chess engine |
-| `PocketChess/Networking/` | Snapshot protocol, WebSocket/HTTP codec, local host server, network address and QR helpers |
+| `PocketChess/Networking/` | Snapshot protocol, WebSocket/HTTP codec, local host server, local network permission check, network address and QR helpers |
 | `PocketChess/App/` | App entry point, session controller, settings, audio and haptics |
-| `PocketChess/Views/`, `PocketChess/Theme/` | SwiftUI screens, board, effects overlay (particles, rings, confetti, shake) and design system |
+| `PocketChess/Views/`, `PocketChess/Theme/` | SwiftUI screens, board, effects overlay (particles, rings, confetti, shake) and compact design system |
 | `PocketChess/Resources/Assets.xcassets/` | App icon, cards, pieces, boards, hero image |
+| `Config/Info.plist` | Local Network reason, Bonjour service types and local networking exception |
 | `WebAssets/` | Browser opponent (`opponent.html`), shared cards/pieces/boards/audio served by the host |
-| `PocketChessTests/` | Engine (perft), AI, Power Cards, networking, snapshot and session tests |
+| `PocketChessTests/` | Engine (perft), AI, Power Cards, networking, live server, snapshot and session tests |
 | `tools/` | Deterministic asset generators, card cropper, bundle builder |
 | `docs/` | Architecture, networking, card reference, release notes |
 
@@ -80,16 +84,19 @@ Read [docs/POWER_CARDS.md](docs/POWER_CARDS.md) for all 24 cards with their orig
 - **Rules**: perft counts for the start position (depth 4), Kiwipete, an endgame position, a promotion position and a tricky position, plus explicit tests for castling, en passant, promotion, pins, check evasion, draws, SAN and FEN round trips.
 - **AI**: all five levels return legal moves, higher levels find mates and win tactical positions, seeded play is reproducible.
 - **Power Cards**: every one of the 24 cards is exercised end to end, including multi-step targeting, capture-then-finish, cancel rollback, effect expiry, deck validation, Quick Play balance, Codable round trips and game-over handling.
-- **Networking**: WebSocket framing and masking, HTTP request parsing, static asset routing and traversal protection, snapshot contents and JSON envelopes.
+- **Networking**: WebSocket framing and masking, HTTP request parsing, static asset routing and traversal protection, snapshot contents and JSON envelopes, network address labels and link-local IPv6 URLs.
+- **Live server**: starts the real `MatchServer` on loopback, loads the join page over HTTP, joins as a WebSocket guest, receives hello and a snapshot, sends a move back, and checks that a wrong room code is rejected.
+- **App configuration**: the built Info.plist declares `NSLocalNetworkUsageDescription`, the `_pocketchess._tcp` Bonjour service and `NSAllowsLocalNetworking`.
 - **Session**: local standard flow with undo, Hint and Flip, local Power flow with card use and replies, visual effect mapping for moves, captures, checkmate and Power Cards, the visual effects setting, room code format.
-- **Layout**: `GameLayoutMetrics` keeps the board, strips, toolbar and Power hand inside the screen for six phone sizes, in standard, Power and pending-card states, and enables the compact layout only on small screens.
+- **Layout**: `GameLayoutMetrics` keeps the board, strips, centered toolbar and Power hand inside the screen for six phone sizes, in standard, Power and pending-card states, and enables the compact layout only on small screens.
 
 ## Known limitations
 
 - The release IPA is unsigned and needs sideloading or a rebuild with your own Apple team.
+- iOS requires the host app to have Local Network permission. Pocket Chess asks for it when a room opens and shows an Open Settings button when it is off.
 - Apple does not let apps enable Personal Hotspot or read its password. Pocket Chess shows instructions and can generate a Wi-Fi QR code from credentials you type in.
 - iOS may suspend the host app in the background; keep Pocket Chess in the foreground while hosting. The screen stays awake during hosting.
-- iOS 18 and later hotspots may not route IPv4 between clients. The lobby lists IPv4 and IPv6 join links; use the IPv6 link if IPv4 does not open.
+- iOS 18 and later hotspots may not route IPv4 between clients. The lobby lists IPv4 and IPv6 join links as separate chips; try the IPv6 or IPv6 link chip if IPv4 does not open.
 - Online matches use 10 minutes per side with no increment, host plays White and the browser guest plays Black. There is no internet play, matchmaking or account system by design.
 - The interface is designed for iPhone in portrait.
 

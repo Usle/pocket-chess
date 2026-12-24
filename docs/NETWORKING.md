@@ -7,9 +7,19 @@
 
 The host always plays White; the guest always plays Black. A standard game uses 10 minutes per side; the guest clock runs only while connected and the game is active.
 
+## Local Network permission
+
+iOS requires Local Network access for Bonjour and can silently drop incoming connections when the host app has not been granted access. Listening alone does not show the alert, so the app runs a Bonjour preflight when a room opens:
+
+- `Config/Info.plist` declares `NSLocalNetworkUsageDescription`, `NSBonjourServices` (`_pocketchess._tcp`, `_http._tcp`) and `NSAppTransportSecurity` → `NSAllowsLocalNetworking`.
+- `LocalNetworkPermission` advertises a temporary `_pocketchess._tcp` service with `NWListener` and browses for it with `NWBrowser`. This makes iOS show the Local Network alert the first time and reports `allowed`, `denied` (DNS error `-65570`) or `unavailable`.
+- If access is denied, the lobby shows a warning and an **Open Settings** button. The check runs again when the app returns to the foreground.
+
+Safari traffic itself does not need Local Network permission on the guest device.
+
 ## Transport
 
-`MatchServer` listens on TCP port 8080 by default (configurable in Settings; if busy, the next ports are tried and the lobby shows the port actually bound) on all local interfaces.
+`MatchServer` listens on TCP on all interfaces. The default port is 8080 (configurable in Settings). If a port is busy — including when the listener enters the `waiting` state with `EADDRINUSE` — the next ports are tried automatically and the lobby shows the port actually bound.
 
 | Route | Response |
 | --- | --- |
@@ -21,6 +31,12 @@ The host always plays White; the guest always plays Black. A standard game uses 
 | Anything else | `404` / `405` |
 
 All HTTP responses use `Connection: close`. WebSocket frames from the browser are masked; server frames are not. Fragmented text frames are reassembled; messages above 64 KiB are rejected. Ping frames are answered with pong frames.
+
+## Address selection
+
+`NetworkInfo.addresses()` lists only Wi-Fi (`en*`) and Personal Hotspot (`bridge*`, `ap*`) interfaces. Cellular (`pdp_ip*`), VPN (`utun*`, `ipsec*`) and AirDrop/AWDL interfaces are excluded because the Safari guest cannot reach them. Link-local IPv6 addresses are included with an `en0` zone in the URL (`http://[fe80::…%25en0]:port/join/CODE`) for iOS 18 hotspots.
+
+Addresses are ranked Wi-Fi IPv4, Hotspot IPv4, global IPv6, then link-local IPv6. When there is more than one, the lobby shows a chip for each one (`Wi-Fi`, `Hotspot`, `Wi-Fi IPv6`, `Hotspot IPv6`, `Hotspot IPv6 link`). Tapping a chip switches the QR code and join link to that address.
 
 ## WebSocket messages
 
@@ -83,10 +99,17 @@ The host sends a full snapshot after every change. Important fields:
 4. Rematch: the host resets the board in the same room (`gameNumber` increases). The guest sees the new snapshot immediately.
 5. Closing the room stops the listener and invalidates the room code.
 
+## Troubleshooting
+
+- **iOS asks for Local Network**: tap Allow. Without it, the guest's Safari cannot reach the host.
+- **Guest cannot open the page**: confirm both devices are on the same Wi-Fi, or connect the guest to the host's Personal Hotspot. Tap **Refresh** in the lobby, then try another address chip (Wi-Fi versus Hotspot, or an IPv6 link).
+- **Hotspot on iOS 18**: if the IPv4 link does not open, try the IPv6 or IPv6 link chip.
+- **Guest left Safari**: return to the same link; the board and clocks resume.
+- **Host app in the background**: iOS may pause it. Keep Pocket Chess open on the host iPhone.
+
 ## Known network limitations
 
 - Apple does not expose a public API to turn on Personal Hotspot or to read its name/password. The lobby explains how to enable it and can generate a Wi-Fi QR code from credentials the user types.
-- Some iOS 18+ Personal Hotspots do not route IPv4 between clients. The lobby lists every IPv4 and IPv6 address; an IPv6 join link uses the same host and port.
-- If the host app is backgrounded, iOS may suspend it and the browser loses its connection. Keep the host app in the foreground; the idle timer is disabled while hosting.
+- Some Wi-Fi networks isolate clients from each other. Use Personal Hotspot in that case.
 - There is no relay, discovery or internet transport. Both devices must share the same Wi-Fi or hotspot network.
 - A browser on the same iPhone as the host is not supported; the guest should be a second device.

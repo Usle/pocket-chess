@@ -2,10 +2,12 @@ import CoreGraphics
 
 /// Pure layout math for the game screen. It sizes the board so the top bar,
 /// both player strips, the info line, the action toolbar and the Power hand
-/// always fit inside the screen, from iPhone SE to iPhone Pro Max.
+/// always fit inside the screen and stay centered, from iPhone SE to Pro Max.
 struct GameLayoutMetrics: Equatable {
-    /// True on short or narrow screens: smaller strips, toolbar and cards.
+    /// True on short or narrow screens: smaller bars, toolbar and cards.
     let compact: Bool
+    /// Height of the top bar.
+    let topBarHeight: CGFloat
     /// Side length of the square board in points.
     let boardSide: CGFloat
     /// Height of one player strip.
@@ -21,9 +23,8 @@ struct GameLayoutMetrics: Equatable {
     /// Total height taken by every fixed section plus the VStack gaps and paddings.
     let fixedOverhead: CGFloat
 
-    static let topBarHeight: CGFloat = 36
-    static let regularTopBarHeight: CGFloat = 40
-    static let minimumBoard: CGFloat = 140
+    static let minimumBoard: CGFloat = 120
+    static let gap: CGFloat = 3
 
     init(width: CGFloat, height: CGFloat, isPower: Bool, pendingCard: Bool = false) {
         let w = max(width, 240)
@@ -31,26 +32,24 @@ struct GameLayoutMetrics: Equatable {
         let isCompact = h < 700 || w < 360
         compact = isCompact
 
-        let topBar: CGFloat = isCompact ? Self.topBarHeight : Self.regularTopBarHeight
-        let strip: CGFloat = isCompact ? 36 : 42
-        let info: CGFloat = 20
-        let toolbar: CGFloat = isCompact ? 42 : 48
-        let hand: CGFloat
+        topBarHeight = isCompact ? 28 : 32
+        stripHeight = isCompact ? 28 : 32
+        infoHeight = isCompact ? 14 : 16
+        toolbarHeight = isCompact ? 34 : 38
         if isPower {
-            hand = isCompact ? (pendingCard ? 162 : 108) : (pendingCard ? 180 : 128)
+            handHeight = isCompact ? (pendingCard ? 116 : 74) : (pendingCard ? 136 : 86)
         } else {
-            hand = 0
+            handHeight = 0
         }
-        // VStack spacing (4 points between children) plus top and bottom padding.
-        let gaps: CGFloat = isPower ? 40 : 36
+        sidePadding = isCompact ? 6 : 8
 
-        stripHeight = strip
-        toolbarHeight = toolbar
-        infoHeight = info
-        handHeight = hand
-        sidePadding = 10
-
-        let reserved = topBar + strip * 2 + info + toolbar + hand + gaps
+        // The centered column holds two strips, the board, the info line, the
+        // toolbar and (in Power Chess) the hand.
+        let columnChildren = 5 + (isPower ? 1 : 0)
+        let columnGaps = CGFloat(columnChildren - 1) * Self.gap
+        // Top bar, three VStack gaps (2 points each), and top/bottom padding.
+        let outer: CGFloat = 6 + 4
+        let reserved = topBarHeight + stripHeight * 2 + infoHeight + toolbarHeight + handHeight + columnGaps + outer
         fixedOverhead = reserved
         let availableHeight = h - reserved
         let availableWidth = w - sidePadding * 2

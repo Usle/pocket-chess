@@ -260,15 +260,39 @@ final class SnapshotTests: XCTestCase {
     func testNetworkHelpers() {
         let ipv6 = NetworkAddress(interface: "en0", address: "fd00::1234", family: "IPv6")
         XCTAssertEqual(NetworkInfo.joinURL(for: ipv6, port: 8080, room: "ABCD"), "http://[fd00::1234]:8080/join/ABCD")
+        XCTAssertEqual(ipv6.shortLabel, "Wi-Fi IPv6")
         let ipv4 = NetworkAddress(interface: "en0", address: "192.168.1.23", family: "IPv4")
         XCTAssertEqual(NetworkInfo.joinURL(for: ipv4, port: 8081, room: "WXYZ"), "http://192.168.1.23:8081/join/WXYZ")
         XCTAssertFalse(ipv4.isLikelyHotspot)
-        XCTAssertTrue(NetworkAddress(interface: "bridge100", address: "172.20.10.1", family: "IPv4").isLikelyHotspot)
+        XCTAssertEqual(ipv4.shortLabel, "Wi-Fi")
+        let hotspot = NetworkAddress(interface: "bridge100", address: "172.20.10.1", family: "IPv4")
+        XCTAssertTrue(hotspot.isLikelyHotspot)
+        XCTAssertEqual(hotspot.shortLabel, "Hotspot")
+        // iOS 18 hotspots sometimes need a link-local IPv6 link with an en0 zone.
+        let linkLocal = NetworkAddress(interface: "bridge100", address: "fe80::1c2d", family: "IPv6")
+        XCTAssertTrue(linkLocal.isLikelyHotspot)
+        XCTAssertTrue(linkLocal.isLinkLocal)
+        XCTAssertEqual(linkLocal.urlHost, "[fe80::1c2d%25en0]")
+        XCTAssertEqual(NetworkInfo.joinURL(for: linkLocal, port: 8080, room: "ABCD"),
+                       "http://[fe80::1c2d%25en0]:8080/join/ABCD")
+        XCTAssertEqual(linkLocal.shortLabel, "Hotspot IPv6 link")
+
+        XCTAssertEqual(LocalNetworkPermission.serviceType, "_pocketchess._tcp")
+        XCTAssertEqual(LocalNetworkPermission.policyDeniedCode, -65_570)
 
         XCTAssertEqual(NetworkInfo.wifiQRPayload(ssid: "Home Wi-Fi", password: "secret123"),
                        "WIFI:T:WPA;S:Home Wi-Fi;P:secret123;;")
         let escaped = NetworkInfo.wifiQRPayload(ssid: "My;Net", password: "p:a,s\\s")
         XCTAssertEqual(escaped, "WIFI:T:WPA;S:My\\;Net;P:p\\:a\\,s\\\\s;;")
+    }
+
+    func testAppInfoPlistDeclaresLocalNetworkAndBonjour() throws {
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        XCTAssertNotNil(info["NSLocalNetworkUsageDescription"] as? String)
+        let services = try XCTUnwrap(info["NSBonjourServices"] as? [String])
+        XCTAssertTrue(services.contains(LocalNetworkPermission.serviceType))
+        let transport = try XCTUnwrap(info["NSAppTransportSecurity"] as? [String: Any])
+        XCTAssertEqual(transport["NSAllowsLocalNetworking"] as? Bool, true)
     }
 }
 
@@ -527,19 +551,30 @@ final class LayoutMetricsTests: XCTestCase {
     func testToolbarAndHandHeightsAreStable() {
         let standard = GameLayoutMetrics(width: 375, height: 647, isPower: false)
         XCTAssertEqual(standard.handHeight, 0)
-        XCTAssertGreaterThanOrEqual(standard.toolbarHeight, 42)
-        XCTAssertGreaterThanOrEqual(standard.stripHeight, 36)
-        XCTAssertGreaterThanOrEqual(standard.infoHeight, 20)
+        XCTAssertGreaterThanOrEqual(standard.toolbarHeight, 34)
+        XCTAssertLessThanOrEqual(standard.toolbarHeight, 38)
+        XCTAssertGreaterThanOrEqual(standard.stripHeight, 28)
+        XCTAssertLessThanOrEqual(standard.stripHeight, 32)
+        XCTAssertGreaterThanOrEqual(standard.infoHeight, 14)
+        XCTAssertLessThanOrEqual(standard.topBarHeight, 32)
 
         let power = GameLayoutMetrics(width: 393, height: 759, isPower: true)
         let pending = GameLayoutMetrics(width: 393, height: 759, isPower: true, pendingCard: true)
         XCTAssertGreaterThan(power.handHeight, 0)
         XCTAssertGreaterThan(pending.handHeight, power.handHeight)
-        XCTAssertLessThan(pending.boardSide, power.boardSide)
+        XCTAssertLessThanOrEqual(pending.boardSide, power.boardSide)
+
+        // On a short phone the pending prompt shrinks the board so everything fits.
+        let smallPower = GameLayoutMetrics(width: 320, height: 568, isPower: true)
+        let smallPending = GameLayoutMetrics(width: 320, height: 568, isPower: true, pendingCard: true)
+        XCTAssertLessThan(smallPending.boardSide, smallPower.boardSide)
+        XCTAssertLessThanOrEqual(smallPending.boardSide + smallPending.fixedOverhead, 568.001)
     }
 
     func testBoardUsesFullWidthOnTallScreens() {
         let metrics = GameLayoutMetrics(width: 393, height: 759, isPower: false)
         XCTAssertEqual(metrics.boardSide, 393 - metrics.sidePadding * 2, accuracy: 0.001)
+        XCTAssertLessThan(metrics.toolbarHeight, 40)
+        XCTAssertLessThan(metrics.stripHeight, 36)
     }
 }
