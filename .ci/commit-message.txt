@@ -1,1 +1,1 @@
-fix: actor isolation and HTTP head parsing; add docs, card reference and lint tool
+chore: update release notes, snapshot mapping and network info for final build
