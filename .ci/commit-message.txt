@@ -1,1 +1,1 @@
-feat: add Power Chess, networking, full SwiftUI app and browser opponent
+fix: actor isolation and HTTP head parsing; add docs, card reference and lint tool
