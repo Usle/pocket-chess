@@ -1,0 +1,1239 @@
+import SwiftUI
+import UIKit
+
+enum SessionError: LocalizedError {
+    case message(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
+
+/// The single source of truth for navigation and the active game. It drives
+/// local games, the AI opponent and the authoritative online host, and keeps
+/// the browser guest synchronized through snapshots.
+@MainActor
+final class GameSession: ObservableObject {
+    enum Screen: Equatable {
+        case menu
+        case aiSetup
+        case powerSetup
+        case hostLobby
+        case game
+        case cards
+        case deck
+        case settings
+    }
+
+    enum PlayMode: Equatable {
+        case idle
+        case localStandard
+        case ai(AIDifficulty)
+        case localPower
+        case onlineStandard
+        case onlinePower
+    }
+
+    // MARK: - Published state
+
+    @Published var screen: Screen = .menu
+    @Published var mode: PlayMode = .idle
+    @Published var standardGame: ChessGame?
+    @Published var powerGame: PowerChessGame?
+
+    // Board interaction
+    @Published var selectedSquare: Square?
+    @Published var legalTargets: [Move] = []
+    @Published var promotionChoices: [Move] = []
+    @Published var showPromotion = false
+    @Published var lastMoveSquares: [Square] = []
+    @Published var statusMessage: String?
+    @Published var aiThinking = false
+    @Published var playerColor: ChessColor = .white
+
+    // Hosting and online match
+    @Published var roomCode = ""
+    @Published var joinURLs: [String] = []
+    @Published var primaryJoinURL: String?
+    @Published var qrImage: UIImage?
+    @Published var wifiQRImage: UIImage?
+    @Published var wifiQRMessage: String?
+    @Published var hostAddresses: [NetworkAddress] = []
+    @Published var guestConnected = false
+    @Published var serverRunning = false
+    @Published var serverError: String?
+    @Published var hostPort: UInt16 = 0
+    @Published var whiteMs = 600_000
+    @Published var blackMs = 600_000
+    @Published var hostGameNumber = 1
+    @Published var drawOfferBy: ChessColor?
+
+    private(set) var hostingMode: MatchMode?
+    private var matchStarted = false
+    private var snapshotRevision = 0
+    private var server: MatchServer?
+    private var clockTimer: Timer?
+    private var lastClockDate: Date?
+    private var aiTask: Task<Void, Never>?
+
+    // MARK: - Derived state
+
+    var activeStatus: GameStatus? {
+        standardGame?.status ?? powerGame?.status
+    }
+
+    var activeSide: ChessColor {
+        standardGame?.sideToMove ?? powerGame?.sideToMove ?? .white
+    }
+
+    var isOnline: Bool {
+        switch mode {
+        case .onlineStandard, .onlinePower: return true
+        default: return false
+        }
+    }
+
+    var isPower: Bool {
+        powerGame != nil
+    }
+
+    /// Colour shown at the bottom of the board.
+    var boardOrientation: ChessColor {
+        if case .ai = mode { return playerColor }
+        return .white
+    }
+
+    var bottomColor: ChessColor { boardOrientation }
+    var topColor: ChessColor { boardOrientation.opposite }
+
+    var canUndo: Bool {
+        guard let game = standardGame, !game.status.isOver else { return false }
+        switch mode {
+        case .localStandard:
+            return !game.records.isEmpty
+        case .ai:
+            return !game.records.isEmpty && !aiThinking
+        default:
+            return false
+        }
+    }
+
+    var capturedByWhite: [Piece] {
+        if let game = standardGame { return game.capturedByWhite }
+        if let game = powerGame { return game.capturedByWhite }
+        return []
+    }
+
+    var capturedByBlack: [Piece] {
+        if let game = standardGame { return game.capturedByBlack }
+        if let game = powerGame { return game.capturedByBlack }
+        return []
+    }
+
+    var moveLog: [String] {
+        if let game = standardGame {
+            return game.records.map { "\($0.moveNumber).\($0.color == .white ? " " : "…") \($0.san)" }
+        }
+        if let game = powerGame {
+            return game.events.map { event in
+                let prefix = "\(event.moveNumber).\(event.color == .white ? " " : "…")"
+                return event.isCard ? "\(prefix) \(event.title) · \(event.displayNotation)" : "\(prefix) \(event.displayNotation)"
+            }
+        }
+        return []
+    }
+
+    // MARK: - Navigation
+
+    func open(_ target: Screen) {
+        sound("select")
+        screen = target
+    }
+
+    func backToMenu() {
+        if isOnline || server != nil {
+            stopHosting()
+        } else {
+            screen = .menu
+        }
+    }
+
+    func leaveGame() {
+        aiTask?.cancel()
+        aiTask = nil
+        aiThinking = false
+        if isOnline || server != nil {
+            stopHosting()
+        } else {
+            stopClockTimer()
+            mode = .idle
+            standardGame = nil
+            powerGame = nil
+            resetInteraction()
+            screen = .menu
+        }
+    }
+
+    // MARK: - Local games
+
+    func startAIGame(difficulty: AIDifficulty, playerColor: ChessColor) {
+        aiTask?.cancel()
+        aiTask = nil
+        self.mode = .ai(difficulty)
+        self.playerColor = playerColor
+        standardGame = ChessGame()
+        powerGame = nil
+        drawOfferBy = nil
+        resetInteraction()
+        screen = .game
+        sound("select")
+        scheduleAIMoveIfNeeded()
+    }
+
+    func startLocalStandard() {
+        mode = .localStandard
+        playerColor = .white
+        standardGame = ChessGame()
+        powerGame = nil
+        drawOfferBy = nil
+        resetInteraction()
+        screen = .game
+        sound("select")
+    }
+
+    func startLocalPower(whiteDeck: [String], blackDeck: [String]) {
+        let white = PowerDeckBuilder.isValid(whiteDeck) ? whiteDeck : PowerDeckBuilder.quickDeck()
+        let black = PowerDeckBuilder.isValid(blackDeck) ? blackDeck : PowerDeckBuilder.quickDeck(excluding: Set(white))
+        mode = .localPower
+        playerColor = .white
+        standardGame = nil
+        powerGame = PowerChessGame(whiteDeck: white, blackDeck: black)
+        drawOfferBy = nil
+        resetInteraction()
+        screen = .game
+        sound("select")
+    }
+
+    /// Starts a pass-and-play Power Chess game. Pass a valid custom deck to use
+    /// it for White; otherwise White gets a balanced Quick Play hand.
+    func startLocalPower(customDeck: [String]?) {
+        let white: [String]
+        if let customDeck, PowerDeckBuilder.isValid(customDeck) {
+            white = customDeck
+        } else {
+            white = PowerDeckBuilder.quickDeck()
+        }
+        let black = PowerDeckBuilder.quickDeck(excluding: Set(white))
+        startLocalPower(whiteDeck: white, blackDeck: black)
+    }
+
+    // MARK: - Hosting
+
+    static func makeRoomCode(length: Int = 4) -> String {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
+        return String((0..<length).map { _ in alphabet.randomElement() ?? "A" })
+    }
+
+    func startHosting(mode hostingMode: MatchMode, whiteDeck: [String]? = nil) {
+        teardownServer()
+        stopClockTimer()
+        self.hostingMode = hostingMode
+        hostGameNumber = 1
+        matchStarted = false
+        snapshotRevision = 0
+        whiteMs = 600_000
+        blackMs = 600_000
+        drawOfferBy = nil
+        guestConnected = false
+        serverRunning = false
+        serverError = nil
+        server?.stop()
+        server = nil
+
+        switch hostingMode {
+        case .standard:
+            standardGame = ChessGame()
+            powerGame = nil
+            self.mode = .onlineStandard
+        case .power:
+            standardGame = nil
+            let white: [String]
+            if let whiteDeck, PowerDeckBuilder.isValid(whiteDeck) {
+                white = whiteDeck
+            } else {
+                white = PowerDeckBuilder.quickDeck()
+            }
+            let black = PowerDeckBuilder.quickDeck(excluding: Set(white))
+            powerGame = PowerChessGame(whiteDeck: white, blackDeck: black)
+            self.mode = .onlinePower
+        }
+        resetInteraction()
+        roomCode = Self.makeRoomCode()
+        hostPort = UInt16(clamping: AppSettings.shared.hostPort)
+        refreshNetworkInfo()
+
+        let server = MatchServer()
+        server.onStateChange = { [weak self] state in
+            Task { @MainActor in self?.handleServerState(state) }
+        }
+        server.onGuestJoined = { [weak self] _ in
+            Task { @MainActor in self?.guestJoined() }
+        }
+        server.onGuestLeft = { [weak self] in
+            Task { @MainActor in self?.guestLeft() }
+        }
+        server.onMessage = { [weak self] text in
+            Task { @MainActor in self?.handleGuestMessage(text) }
+        }
+        server.onLog = { message in
+            #if DEBUG
+            print("[MatchServer] \(message)")
+            #endif
+        }
+        self.server = server
+        let requested = UInt16(clamping: AppSettings.shared.hostPort)
+        server.start(port: requested, roomCode: roomCode, webRoot: WebAssetsLocator.rootURL)
+        screen = .hostLobby
+        setWakeLock(true)
+        sound("card")
+    }
+
+    func cancelHosting() {
+        stopHosting()
+    }
+
+    private func teardownServer() {
+        server?.onStateChange = nil
+        server?.onGuestJoined = nil
+        server?.onGuestLeft = nil
+        server?.onMessage = nil
+        server?.stop()
+    }
+
+    private func stopHosting() {
+        teardownServer()
+        server = nil
+        serverRunning = false
+        guestConnected = false
+        serverError = nil
+        stopClockTimer()
+        setWakeLock(false)
+        roomCode = ""
+        joinURLs = []
+        primaryJoinURL = nil
+        qrImage = nil
+        wifiQRImage = nil
+        wifiQRMessage = nil
+        hostAddresses = []
+        hostingMode = nil
+        matchStarted = false
+        drawOfferBy = nil
+        hostGameNumber = 1
+        snapshotRevision = 0
+        mode = .idle
+        standardGame = nil
+        powerGame = nil
+        resetInteraction()
+        screen = .menu
+    }
+
+    private func handleServerState(_ state: MatchServer.State) {
+        switch state {
+        case .idle:
+            serverRunning = false
+        case .starting:
+            serverRunning = false
+            serverError = nil
+        case .running(let port):
+            serverRunning = true
+            hostPort = port
+            serverError = nil
+            refreshNetworkInfo()
+        case .failed(let message):
+            serverRunning = false
+            serverError = message
+        }
+    }
+
+    private func guestJoined() {
+        guestConnected = true
+        if !matchStarted {
+            matchStarted = true
+            whiteMs = 600_000
+            blackMs = 600_000
+        }
+        drawOfferBy = nil
+        lastClockDate = Date()
+        startClockTimer()
+        sound("select")
+        Haptics.notify(.success)
+        refreshLastMove()
+        if screen == .hostLobby {
+            screen = .game
+        }
+        publishSnapshot()
+    }
+
+    private func guestLeft() {
+        guestConnected = false
+        lastClockDate = Date()
+        publishSnapshot()
+    }
+
+    func refreshNetworkInfo() {
+        let addresses = NetworkInfo.addresses()
+        hostAddresses = addresses
+        let port = hostPort == 0 ? UInt16(clamping: AppSettings.shared.hostPort) : hostPort
+        var urls: [String] = []
+        if !roomCode.isEmpty {
+            for address in addresses {
+                let url = NetworkInfo.joinURL(for: address, port: port, room: roomCode)
+                if !urls.contains(url) {
+                    urls.append(url)
+                }
+            }
+        }
+        joinURLs = urls
+        primaryJoinURL = urls.first
+        if let primary = urls.first {
+            qrImage = QRCodeGenerator.image(from: primary)
+        } else {
+            qrImage = nil
+        }
+    }
+
+    func makeWiFiQR(ssid: String, password: String) {
+        let trimmed = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            wifiQRImage = nil
+            wifiQRMessage = "Enter the hotspot or Wi-Fi name first."
+            return
+        }
+        let payload = NetworkInfo.wifiQRPayload(ssid: trimmed, password: password)
+        wifiQRImage = QRCodeGenerator.image(from: payload, scale: 8)
+        wifiQRMessage = wifiQRImage == nil
+            ? "Could not create the Wi-Fi QR code."
+            : "Scan this code with the opponent's Camera app to join your Wi-Fi or Personal Hotspot."
+    }
+
+    private func setWakeLock(_ enabled: Bool) {
+        UIApplication.shared.isIdleTimerDisabled = enabled
+    }
+
+    // MARK: - Snapshot publishing
+
+    private func currentClockSnapshot() -> SnapshotClock {
+        guard isOnline else {
+            return SnapshotClock(enabled: false, whiteMs: whiteMs, blackMs: blackMs, running: nil)
+        }
+        let over = activeStatus?.isOver ?? true
+        let running: ChessColor? = (guestConnected && !over) ? activeSide : nil
+        return SnapshotClock(enabled: true, whiteMs: whiteMs, blackMs: blackMs, running: running)
+    }
+
+    func makeSnapshot() -> MatchSnapshot? {
+        let settings = AppSettings.shared
+        let theme = SnapshotTheme(board: settings.boardTheme.rawValue, piece: settings.pieceTheme.rawValue)
+        let clock = currentClockSnapshot()
+        switch mode {
+        case .onlineStandard:
+            guard let game = standardGame else { return nil }
+            return SnapshotBuilder.standard(game: game, room: roomCode, revision: snapshotRevision,
+                                            gameNumber: hostGameNumber, clock: clock, drawOfferBy: drawOfferBy,
+                                            opponentConnected: guestConnected, whiteName: "Host (iPhone)",
+                                            blackName: "Guest (Safari)", theme: theme,
+                                            soundEnabled: settings.soundEnabled)
+        case .onlinePower:
+            guard let game = powerGame else { return nil }
+            return SnapshotBuilder.power(game: game, room: roomCode, revision: snapshotRevision,
+                                         gameNumber: hostGameNumber, clock: clock, drawOfferBy: drawOfferBy,
+                                         opponentConnected: guestConnected, whiteName: "Host (iPhone)",
+                                         blackName: "Guest (Safari)", theme: theme,
+                                         soundEnabled: settings.soundEnabled)
+        default:
+            return nil
+        }
+    }
+
+    func publishSnapshot() {
+        guard isOnline, serverRunning, let server else { return }
+        snapshotRevision += 1
+        guard let snapshot = makeSnapshot() else { return }
+        server.send(WireCodec.snapshotMessage(snapshot))
+    }
+
+    private func startClockTimer() {
+        clockTimer?.invalidate()
+        lastClockDate = Date()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.clockTick()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        clockTimer = timer
+    }
+
+    private func stopClockTimer() {
+        clockTimer?.invalidate()
+        clockTimer = nil
+    }
+
+    private func clockTick() {
+        guard isOnline, serverRunning, guestConnected, let status = activeStatus, !status.isOver else {
+            lastClockDate = Date()
+            return
+        }
+        let now = Date()
+        guard let last = lastClockDate else {
+            lastClockDate = now
+            return
+        }
+        let elapsed = Int(now.timeIntervalSince(last) * 1000)
+        guard elapsed > 0 else { return }
+        lastClockDate = now
+        if activeSide == .white {
+            whiteMs = max(0, whiteMs - elapsed)
+        } else {
+            blackMs = max(0, blackMs - elapsed)
+        }
+        if whiteMs <= 0 || blackMs <= 0 {
+            let loser: ChessColor = whiteMs <= 0 ? .white : .black
+            switch mode {
+            case .onlineStandard: standardGame?.claimTimeout(loser: loser)
+            case .onlinePower: powerGame?.claimTimeout(loser: loser)
+            default: break
+            }
+            finishOnline()
+        } else {
+            publishSnapshot()
+        }
+    }
+
+    // MARK: - Guest messages (host is authoritative)
+
+    func handleGuestMessage(_ text: String) {
+        guard isOnline, guestConnected, let message = WireCodec.decode(ClientMessage.self, from: text) else { return }
+        do {
+            switch message.type {
+            case "move":
+                try applyGuestMove(message)
+            case "beginCard":
+                guard mode == .onlinePower, let cardID = message.cardID,
+                      let game = powerGame, game.sideToMove == .black, game.pending == nil else { return }
+                try applyGuestPowerAction { try $0.beginCard(cardID) }
+            case "inputSquare":
+                guard mode == .onlinePower, let square = message.square,
+                      powerGame?.pending?.actor == .black else { return }
+                try applyGuestPowerAction { try $0.inputSquare(square) }
+            case "inputChoice":
+                guard mode == .onlinePower, let choice = message.choice,
+                      powerGame?.pending?.actor == .black else { return }
+                try applyGuestPowerAction { try $0.inputChoice(choice) }
+            case "finishCard":
+                guard mode == .onlinePower, powerGame?.pending?.actor == .black else { return }
+                try applyGuestPowerAction { try $0.finishCard() }
+            case "cancelCard":
+                guard mode == .onlinePower, powerGame?.pending?.actor == .black else { return }
+                try applyGuestPowerAction { try $0.cancelCard() }
+            case "offerDraw":
+                guard let status = activeStatus, !status.isOver else { return }
+                if drawOfferBy == nil {
+                    drawOfferBy = .black
+                    sound("select")
+                    publishSnapshot()
+                }
+            case "acceptDraw":
+                guard drawOfferBy == .white else { return }
+                drawOfferBy = nil
+                agreeDrawNow()
+            case "declineDraw":
+                guard drawOfferBy == .white else { return }
+                drawOfferBy = nil
+                publishSnapshot()
+            case "resign":
+                guard let status = activeStatus, !status.isOver else { return }
+                if mode == .onlinePower {
+                    powerGame?.resign(by: .black)
+                } else {
+                    standardGame?.resign(by: .black)
+                }
+                selectedSquare = nil
+                legalTargets = []
+                finishOnline()
+            default:
+                break
+            }
+        } catch {
+            server?.sendError(error.localizedDescription)
+        }
+    }
+
+    private func applyGuestMove(_ message: ClientMessage) throws {
+        guard activeSide == .black, let from = message.from, let to = message.to else { return }
+        let promotion = message.promotion.flatMap { PieceKind(rawValue: $0) }
+        switch mode {
+        case .onlineStandard:
+            guard var game = standardGame else { return }
+            guard let record = game.make(from: from, to: to, promotion: promotion) else {
+                throw SessionError.message("That move is not legal.")
+            }
+            standardGame = game
+            selectedSquare = nil
+            legalTargets = []
+            lastMoveSquares = [record.move.from, record.move.to]
+            playSound(for: record)
+            Haptics.impact(record.captured != nil ? .medium : .light)
+            finishOnline()
+        case .onlinePower:
+            guard var game = powerGame, game.pending == nil else { return }
+            let event = try game.makeMove(from: from, to: to, promotion: promotion)
+            powerGame = game
+            lastMoveSquares = event.squares
+            playPowerEventSound(event)
+            Haptics.impact(.light)
+            finishOnline()
+        default:
+            break
+        }
+    }
+
+    private func applyGuestPowerAction(_ action: (inout PowerChessGame) throws -> Void) throws {
+        guard var game = powerGame else { return }
+        try action(&game)
+        powerGame = game
+        if game.pending == nil, let event = game.lastEvent, event.id != lastSoundEventID {
+            lastSoundEventID = event.id
+            lastMoveSquares = event.squares
+            playPowerEventSound(event)
+        } else {
+            sound("select")
+        }
+        Haptics.selection()
+        finishOnline()
+    }
+
+    private var lastSoundEventID = -1
+
+    private func agreeDrawNow() {
+        switch mode {
+        case .onlineStandard: standardGame?.agreeDraw()
+        case .onlinePower: powerGame?.agreeDraw()
+        case .localStandard, .ai: standardGame?.agreeDraw()
+        case .localPower: powerGame?.agreeDraw()
+        case .idle: break
+        }
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        if isOnline {
+            finishOnline()
+        } else {
+            afterLocalGameEnded()
+        }
+    }
+
+    private func finishOnline() {
+        if let status = activeStatus, status.isOver {
+            drawOfferBy = nil
+            stopClockTimer()
+            playGameOver(status)
+            Haptics.notify(status.winner == nil ? .warning : .success)
+        }
+        lastClockDate = Date()
+        publishSnapshot()
+    }
+
+    private func afterLocalGameEnded() {
+        drawOfferBy = nil
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        if let status = activeStatus, status.isOver {
+            playGameOver(status)
+            Haptics.notify(status.winner == nil ? .warning : .success)
+        }
+    }
+
+    // MARK: - Board interaction
+
+    func tapSquare(_ square: Square) {
+        guard square.isValidSquare else { return }
+        statusMessage = nil
+        switch mode {
+        case .ai, .localStandard, .onlineStandard:
+            tapStandard(square)
+        case .localPower, .onlinePower:
+            tapPower(square)
+        case .idle:
+            break
+        }
+    }
+
+    func handleDrag(from: Square, to: Square) {
+        guard from != to, from.isValidSquare, to.isValidSquare else { return }
+        if let game = powerGame, game.pending != nil { return }
+        if selectedSquare != from {
+            tapSquare(from)
+        }
+        guard selectedSquare == from,
+              legalTargets.contains(where: { $0.from == from && $0.to == to }) else { return }
+        tapSquare(to)
+    }
+
+    private func isHumanSide(_ color: ChessColor) -> Bool {
+        switch mode {
+        case .ai:
+            return color == playerColor
+        case .localStandard, .localPower:
+            return true
+        case .onlineStandard, .onlinePower:
+            return color == .white
+        case .idle:
+            return false
+        }
+    }
+
+    private func canActStandard(_ game: ChessGame) -> Bool {
+        switch mode {
+        case .ai:
+            return game.sideToMove == playerColor && !aiThinking
+        case .localStandard:
+            return true
+        case .onlineStandard:
+            return guestConnected && game.sideToMove == .white
+        default:
+            return false
+        }
+    }
+
+    private func tapStandard(_ square: Square) {
+        guard let game = standardGame, canActStandard(game) else { return }
+        if let selected = selectedSquare,
+           legalTargets.contains(where: { $0.from == selected && $0.to == square }) {
+            let candidates = legalTargets.filter { $0.from == selected && $0.to == square }
+            if candidates.count > 1, candidates.contains(where: { $0.promotion != nil }) {
+                promotionChoices = candidates
+                showPromotion = true
+                return
+            }
+            if let move = candidates.first {
+                performStandardMove(move)
+            }
+            return
+        }
+        if let piece = game.board[square], piece.color == game.sideToMove, isHumanSide(piece.color) {
+            selectedSquare = square
+            legalTargets = game.legalMoves.filter { $0.from == square }
+            sound("select")
+            Haptics.selection()
+        } else {
+            selectedSquare = nil
+            legalTargets = []
+        }
+    }
+
+    private func performStandardMove(_ move: Move) {
+        guard var game = standardGame, let record = game.make(move: move) else { return }
+        standardGame = game
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        lastMoveSquares = [record.move.from, record.move.to]
+        playSound(for: record)
+        Haptics.impact(record.captured != nil ? .medium : .light)
+        if game.status.isOver {
+            playGameOver(game.status)
+            Haptics.notify(game.status.winner == nil ? .warning : .success)
+        }
+        if isOnline {
+            if game.status.isOver {
+                stopClockTimer()
+                drawOfferBy = nil
+            }
+            lastClockDate = Date()
+            publishSnapshot()
+        }
+        if case .ai = mode {
+            scheduleAIMoveIfNeeded()
+        }
+    }
+
+    func choosePromotion(_ kind: PieceKind) {
+        guard let move = promotionChoices.first(where: { $0.promotion == kind }) else { return }
+        showPromotion = false
+        promotionChoices = []
+        switch mode {
+        case .localPower, .onlinePower:
+            performPowerMove(move)
+        default:
+            performStandardMove(move)
+        }
+    }
+
+    func cancelPromotion() {
+        showPromotion = false
+        promotionChoices = []
+        selectedSquare = nil
+        legalTargets = []
+    }
+
+    // MARK: - AI
+
+    private func scheduleAIMoveIfNeeded() {
+        guard case .ai(let difficulty) = mode, let game = standardGame,
+              !game.status.isOver, game.sideToMove != playerColor else {
+            aiThinking = false
+            return
+        }
+        aiThinking = true
+        selectedSquare = nil
+        legalTargets = []
+        aiTask?.cancel()
+        let snapshotGame = game
+        aiTask = Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                ChessAI.bestMove(in: snapshotGame, difficulty: difficulty)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.applyAIMove(outcome?.move)
+        }
+    }
+
+    private func applyAIMove(_ move: Move?) {
+        aiThinking = false
+        guard let move, case .ai = mode, var game = standardGame,
+              let record = game.make(move: move) else { return }
+        standardGame = game
+        selectedSquare = nil
+        legalTargets = []
+        lastMoveSquares = [record.move.from, record.move.to]
+        playSound(for: record)
+        Haptics.impact(.light)
+        if game.status.isOver {
+            playGameOver(game.status)
+            Haptics.notify(game.status.winner == nil ? .warning : .success)
+        }
+    }
+
+    // MARK: - Power Chess actions
+
+    private func tapPower(_ square: Square) {
+        guard var game = powerGame else { return }
+        if let pending = game.pending {
+            if case .onlinePower = mode {
+                guard guestConnected, pending.actor == .white else { return }
+            }
+            do {
+                try game.inputSquare(square)
+                powerGame = game
+                if game.pending == nil, let event = game.lastEvent {
+                    lastSoundEventID = event.id
+                    lastMoveSquares = event.squares
+                    playPowerEventSound(event)
+                } else {
+                    sound("select")
+                }
+                Haptics.impact(.light)
+                finishPowerAction()
+            } catch {
+                showError(error)
+            }
+            return
+        }
+        guard isHumanSide(game.sideToMove) else { return }
+        if case .onlinePower = mode {
+            guard guestConnected, game.sideToMove == .white else { return }
+        }
+        if let selected = selectedSquare,
+           legalTargets.contains(where: { $0.from == selected && $0.to == square }) {
+            let candidates = legalTargets.filter { $0.from == selected && $0.to == square }
+            if candidates.count > 1, candidates.contains(where: { $0.promotion != nil }) {
+                promotionChoices = candidates
+                showPromotion = true
+                return
+            }
+            if let move = candidates.first {
+                performPowerMove(move)
+            }
+            return
+        }
+        if let piece = game.board[square], piece.color == game.sideToMove {
+            selectedSquare = square
+            legalTargets = game.legalMoves.filter { $0.from == square }
+            sound("select")
+            Haptics.selection()
+        } else {
+            selectedSquare = nil
+            legalTargets = []
+        }
+    }
+
+    private func performPowerMove(_ move: Move) {
+        guard var game = powerGame else { return }
+        do {
+            let event = try game.makeMove(from: move.from, to: move.to, promotion: move.promotion)
+            powerGame = game
+            selectedSquare = nil
+            legalTargets = []
+            promotionChoices = []
+            showPromotion = false
+            lastSoundEventID = event.id
+            lastMoveSquares = event.squares
+            playPowerEventSound(event)
+            Haptics.impact(event.isCheckmate ? .heavy : .light)
+            finishPowerAction()
+        } catch {
+            showError(error)
+        }
+    }
+
+    func canUseCards(for color: ChessColor) -> Bool {
+        guard let game = powerGame, !game.status.isOver, game.pending == nil,
+              game.sideToMove == color else { return false }
+        switch mode {
+        case .localPower:
+            return true
+        case .onlinePower:
+            return guestConnected && color == .white
+        default:
+            return false
+        }
+    }
+
+    func beginCard(_ cardID: String) {
+        guard var game = powerGame, !game.status.isOver, game.pending == nil else { return }
+        if case .onlinePower = mode {
+            guard guestConnected, game.sideToMove == .white else { return }
+        } else if mode != .localPower {
+            return
+        }
+        do {
+            try game.beginCard(cardID)
+            powerGame = game
+            selectedSquare = nil
+            legalTargets = []
+            if game.pending != nil {
+                sound("card")
+            } else if let event = game.lastEvent {
+                lastSoundEventID = event.id
+                lastMoveSquares = event.squares
+                playPowerEventSound(event)
+            }
+            Haptics.impact(.medium)
+            finishPowerAction()
+        } catch {
+            showError(error)
+        }
+    }
+
+    func powerInputChoice(_ choice: String) {
+        guard var game = powerGame, let pending = game.pending else { return }
+        if case .onlinePower = mode {
+            guard guestConnected, pending.actor == .white else { return }
+        }
+        do {
+            try game.inputChoice(choice)
+            powerGame = game
+            if game.pending == nil, let event = game.lastEvent {
+                lastSoundEventID = event.id
+                lastMoveSquares = event.squares
+                playPowerEventSound(event)
+            } else {
+                sound("select")
+            }
+            Haptics.selection()
+            finishPowerAction()
+        } catch {
+            showError(error)
+        }
+    }
+
+    func powerFinishCard() {
+        guard var game = powerGame, let pending = game.pending else { return }
+        if case .onlinePower = mode {
+            guard guestConnected, pending.actor == .white else { return }
+        }
+        do {
+            try game.finishCard()
+            powerGame = game
+            if let event = game.lastEvent {
+                lastSoundEventID = event.id
+                lastMoveSquares = event.squares
+                playPowerEventSound(event)
+            }
+            Haptics.selection()
+            finishPowerAction()
+        } catch {
+            showError(error)
+        }
+    }
+
+    func powerCancelCard() {
+        guard var game = powerGame, let pending = game.pending else { return }
+        if case .onlinePower = mode {
+            guard guestConnected, pending.actor == .white else { return }
+        }
+        do {
+            try game.cancelCard()
+            powerGame = game
+            selectedSquare = nil
+            legalTargets = []
+            sound("select")
+            finishPowerAction()
+        } catch {
+            showError(error)
+        }
+    }
+
+    private func finishPowerAction() {
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        if let game = powerGame, game.status.isOver {
+            playGameOver(game.status)
+            Haptics.notify(game.status.winner == nil ? .warning : .success)
+        }
+        if isOnline {
+            if let game = powerGame, game.status.isOver {
+                stopClockTimer()
+                drawOfferBy = nil
+            }
+            lastClockDate = Date()
+            publishSnapshot()
+        }
+    }
+
+    // MARK: - Game controls
+
+    func undo() {
+        guard canUndo, var game = standardGame else { return }
+        sound("select")
+        switch mode {
+        case .localStandard:
+            _ = game.undo()
+        case .ai:
+            _ = game.undo()
+            if game.sideToMove != playerColor, !game.records.isEmpty {
+                _ = game.undo()
+            }
+        default:
+            break
+        }
+        standardGame = game
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        lastMoveSquares = game.records.last.map { [$0.move.from, $0.move.to] } ?? []
+        Haptics.selection()
+        if case .ai = mode {
+            scheduleAIMoveIfNeeded()
+        }
+    }
+
+    func requestOrAcceptDraw() {
+        guard let status = activeStatus, !status.isOver else { return }
+        switch mode {
+        case .ai, .localStandard:
+            standardGame?.agreeDraw()
+            afterLocalGameEnded()
+        case .localPower:
+            powerGame?.agreeDraw()
+            afterLocalGameEnded()
+        case .onlineStandard, .onlinePower:
+            if drawOfferBy == .black {
+                drawOfferBy = nil
+                agreeDrawNow()
+            } else if drawOfferBy == .white {
+                drawOfferBy = nil
+                sound("select")
+                publishSnapshot()
+            } else {
+                drawOfferBy = .white
+                sound("select")
+                publishSnapshot()
+            }
+        case .idle:
+            break
+        }
+    }
+
+    func declineDrawOffer() {
+        guard drawOfferBy == .black else { return }
+        drawOfferBy = nil
+        sound("select")
+        publishSnapshot()
+    }
+
+    func resign() {
+        guard let status = activeStatus, !status.isOver else { return }
+        let resigning: ChessColor
+        switch mode {
+        case .ai:
+            resigning = playerColor
+        case .localStandard, .localPower:
+            resigning = activeSide
+        case .onlineStandard, .onlinePower:
+            resigning = .white
+        case .idle:
+            return
+        }
+        switch mode {
+        case .localPower, .onlinePower:
+            powerGame?.resign(by: resigning)
+        default:
+            standardGame?.resign(by: resigning)
+        }
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        if isOnline {
+            finishOnline()
+        } else {
+            afterLocalGameEnded()
+        }
+    }
+
+    func playAgain() {
+        switch mode {
+        case .ai(let difficulty):
+            startAIGame(difficulty: difficulty, playerColor: playerColor)
+        case .localStandard:
+            startLocalStandard()
+        case .localPower:
+            startLocalPower(customDeck: nil)
+        case .onlineStandard, .onlinePower:
+            onlineRematch()
+        case .idle:
+            break
+        }
+    }
+
+    func onlineRematch() {
+        guard isOnline, let hostingMode else { return }
+        hostGameNumber += 1
+        drawOfferBy = nil
+        whiteMs = 600_000
+        blackMs = 600_000
+        lastClockDate = Date()
+        switch hostingMode {
+        case .standard:
+            standardGame = ChessGame()
+        case .power:
+            let white = powerGame?.hands.white.map(\.cardID) ?? PowerDeckBuilder.quickDeck()
+            var black = powerGame?.hands.black.map(\.cardID) ?? []
+            if !PowerDeckBuilder.isValid(black) {
+                black = PowerDeckBuilder.quickDeck(excluding: Set(white))
+            }
+            powerGame = PowerChessGame(whiteDeck: white, blackDeck: black)
+        }
+        resetInteraction()
+        sound("select")
+        Haptics.impact(.medium)
+        publishSnapshot()
+    }
+
+    // MARK: - Helpers
+
+    private func resetInteraction() {
+        selectedSquare = nil
+        legalTargets = []
+        promotionChoices = []
+        showPromotion = false
+        statusMessage = nil
+        aiThinking = false
+        lastSoundEventID = -1
+        refreshLastMove()
+    }
+
+    private func refreshLastMove() {
+        if let game = standardGame {
+            lastMoveSquares = game.records.last.map { [$0.move.from, $0.move.to] } ?? []
+        } else if let game = powerGame {
+            lastMoveSquares = game.events.last(where: { $0.squares.count >= 2 })?.squares ?? []
+        } else {
+            lastMoveSquares = []
+        }
+    }
+
+    private func sound(_ name: String) {
+        let settings = AppSettings.shared
+        guard settings.soundEnabled else { return }
+        SoundManager.shared.play(name, volume: settings.soundVolume)
+    }
+
+    private func showError(_ error: Error) {
+        let message = error.localizedDescription
+        statusMessage = message
+        sound("error")
+        Haptics.notify(.error)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if self.statusMessage == message {
+                self.statusMessage = nil
+            }
+        }
+    }
+
+    private func playSound(for record: MoveRecord) {
+        if record.isCheckmate { return }
+        if record.isCheck {
+            sound("check")
+        } else if record.captured != nil {
+            sound("capture")
+        } else if record.move.isCastle {
+            sound("castle")
+        } else if record.move.promotion != nil {
+            sound("promotion")
+        } else {
+            sound("move")
+        }
+    }
+
+    private func playPowerEventSound(_ event: PowerEvent) {
+        if event.isCheckmate { return }
+        if let cardID = event.cardID {
+            sound(Self.soundName(forCard: cardID))
+            return
+        }
+        if event.isCheck {
+            sound("check")
+        } else if event.notation.contains("x") || event.notation.contains("captured") {
+            sound("capture")
+        } else {
+            sound("move")
+        }
+    }
+
+    static func soundName(forCard cardID: String) -> String {
+        switch cardID {
+        case "rook_cannon":
+            return "cannon"
+        case "queen_sniper", "bishop_long_shot", "bishop_diagonal_barrage", "queen_royal_dominance", "knight_fork":
+            return "sniper"
+        case "king_royal_shield", "bishop_color_control", "rook_castle_wall", "knight_swap":
+            return "shield"
+        case "king_royal_retreat", "rook_teleport", "queen_queens_gambit", "queen_chaos_move",
+             "bishop_portal", "knight_knight_jump", "knight_double_jump", "pawn_pawn_rush":
+            return "teleport"
+        default:
+            return "card"
+        }
+    }
+
+    private func playGameOver(_ status: GameStatus) {
+        if status.kind == .checkmate {
+            sound("checkmate")
+        } else {
+            sound("draw")
+        }
+    }
+}

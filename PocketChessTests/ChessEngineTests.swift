@@ -53,17 +53,22 @@ final class ChessEngineTests: XCTestCase {
     }
 
     func testSlidingPiecesBlockAndCapture() {
-        // Rook a1, own pawn a3, enemy pawn a5.
+        // Rook a1, own pawn a3, enemy pawn a5. The rook can only reach a2.
         let game = ChessGame(fen: "4k3/8/8/p7/8/P7/8/R3K3 w - - 0 1")
         let rookDests = Set(game.legalMoves.filter { $0.from == 0 }.map(\.to))
-        XCTAssertTrue(rookDests.contains(sq(0, 1)))
-        XCTAssertTrue(rookDests.contains(sq(0, 2)))
-        XCTAssertFalse(rookDests.contains(sq(0, 3))) // own pawn blocks
+        XCTAssertEqual(rookDests, [sq(1, 0), sq(2, 0), sq(3, 0), sq(0, 1)])
+        XCTAssertFalse(rookDests.contains(sq(0, 2))) // own pawn on a3 blocks
         XCTAssertFalse(rookDests.contains(sq(0, 4))) // cannot jump the own pawn
-        // Bishop diagonal is blocked by the enemy pawn on a5 along the a-file? Test b-file blocker separately.
+        // Bishop c1 with an own pawn on c3: both diagonals stay open (c3 is not on them).
         let bishopGame = ChessGame(fen: "4k3/8/8/8/8/2P5/8/2B1K3 w - - 0 1")
-        let bishop = bishopGame.legalMoves.filter { $0.from == sq(2, 0) }
-        XCTAssertTrue(bishop.isEmpty) // c1 bishop is completely blocked by own pawn c3
+        let bishopDests = Set(bishopGame.legalMoves.filter { $0.from == sq(2, 0) }.map(\.to))
+        let expected: Set<Square> = [sq(1, 1), sq(0, 2), sq(3, 1), sq(4, 2), sq(5, 3), sq(6, 4), sq(7, 5)]
+        XCTAssertEqual(bishopDests, expected)
+        // Add a black pawn on e3: the bishop can capture it but cannot pass it.
+        let blockedGame = ChessGame(fen: "4k3/8/8/8/8/2P1p3/8/2B1K3 w - - 0 1")
+        let blockedDests = Set(blockedGame.legalMoves.filter { $0.from == sq(2, 0) }.map(\.to))
+        XCTAssertTrue(blockedDests.contains(sq(4, 2)))
+        XCTAssertFalse(blockedDests.contains(sq(5, 3)))
     }
 
     func testPawnDoubleStepOnlyFromStart() {
@@ -120,7 +125,12 @@ final class ChessEngineTests: XCTestCase {
         XCTAssertNotNil(game.make(from: 7, to: 6)) // Rh1-g1
         XCTAssertFalse(game.position.castling.whiteKingside)
         XCTAssertTrue(game.position.castling.whiteQueenside)
-        XCTAssertNotNil(game.make(from: 0, to: 7)) // Ra8 captures h1? Not possible; use a8xa1 along rank is blocked.
+        XCTAssertTrue(game.position.castling.blackKingside)
+        XCTAssertNotNil(game.make(from: sq(0, 7), to: sq(0, 6))) // Ra8-a7
+        XCTAssertFalse(game.position.castling.blackQueenside)
+        XCTAssertTrue(game.position.castling.blackKingside)
+        XCTAssertNotNil(game.make(from: 0, to: 1)) // Ra1-b1
+        XCTAssertFalse(game.position.castling.whiteQueenside)
     }
 
     func testCapturedRookRemovesCastlingRight() {
@@ -184,13 +194,13 @@ final class ChessEngineTests: XCTestCase {
             XCTAssertNotNil(record)
             XCTAssertEqual(game.board[sq(0, 7)]?.kind, kind)
             XCTAssertEqual(game.board[sq(0, 7)]?.color, .white)
-            XCTAssertEqual(record?.san.hasSuffix("=\(kind.letter)"), true)
+            XCTAssertTrue(record?.san.contains("=\(kind.letter)") ?? false)
             XCTAssertNil(game.make(from: sq(0, 6), to: sq(0, 7), promotion: nil))
         }
     }
 
     func testPromotionWithCapture() {
-        var game = ChessGame(fen: "3rk3/P7/8/8/8/8/8/4K3 w - - 0 1")
+        var game = ChessGame(fen: "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1")
         let record = game.make(from: sq(0, 6), to: sq(1, 7), promotion: .queen)
         XCTAssertNotNil(record)
         XCTAssertEqual(record?.captured?.kind, .rook)

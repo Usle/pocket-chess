@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a0f09">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Pocket Chess — Opponent</title>
+<style>
+  :root {
+    --gold: #e8b85c;
+    --gold-soft: #f6d58e;
+    --cream: #f6ead2;
+    --muted: #c9b79c;
+    --panel: rgba(28, 17, 11, .8);
+    --panel-border: rgba(232, 184, 92, .28);
+    --danger: #e0574a;
+    --cyan: #67e8f9;
+    --violet: #c084fc;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--cream);
+    background:
+      linear-gradient(rgba(20, 12, 8, .86), rgba(12, 7, 4, .95)),
+      url('/assets/ui/bg_walnut.jpg') center / cover fixed;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  #app { max-width: 560px; margin: 0 auto; padding: 10px 12px 34px; }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 2px 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+  .brand-mark {
+    width: 38px; height: 38px; flex: 0 0 auto; border-radius: 11px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; color: #2a170b;
+    background: linear-gradient(160deg, #f6d58e, #c9923c);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .45);
+  }
+  .brand-name { font-size: 17px; font-weight: 800; letter-spacing: .3px; line-height: 1.1; }
+  .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: .6px; text-transform: uppercase; }
+  .header-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .room-badge {
+    font-size: 12px; font-weight: 800; letter-spacing: 1.6px;
+    padding: 6px 9px; border-radius: 9px; color: var(--gold-soft);
+    background: rgba(0, 0, 0, .38); border: 1px solid var(--panel-border);
+    font-variant-numeric: tabular-nums;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700; padding: 5px 9px; border-radius: 999px;
+    border: 1px solid var(--panel-border); background: rgba(0, 0, 0, .35); color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #8b7a63; }
+  .pill.online { color: #b9f6ca; border-color: rgba(74, 222, 128, .4); }
+  .pill.online::before { background: #4ade80; box-shadow: 0 0 7px rgba(74, 222, 128, .9); }
+  .pill.connecting { color: #ffe3a6; border-color: rgba(232, 184, 92, .45); }
+  .pill.connecting::before { background: var(--gold); animation: blink 1s infinite; }
+  .pill.offline { color: #ffb4ab; border-color: rgba(224, 87, 74, .5); }
+  .pill.offline::before { background: var(--danger); }
+  .icon-btn {
+    appearance: none; cursor: pointer; width: 34px; height: 34px; border-radius: 10px;
+    border: 1px solid var(--panel-border); background: rgba(0, 0, 0, .35); color: var(--cream);
+    font-size: 15px; display: flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:active { transform: scale(.95); }
+
+  .playerbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 7px 1px; padding: 7px 11px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    min-height: 50px; transition: border-color .2s, box-shadow .2s;
+  }
+  .playerbar.turn { border-color: rgba(232, 184, 92, .85); box-shadow: 0 0 18px rgba(232, 184, 92, .18); }
+  .pb-main { min-width: 0; flex: 1; }
+  .pb-row1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pb-name { font-size: 13px; font-weight: 800; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62vw; }
+  .pb-you { color: var(--gold); font-weight: 800; font-size: 11px; letter-spacing: .7px; text-transform: uppercase; }
+  .captured { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin-top: 1px; min-height: 20px; }
+  .captured img { width: 19px; height: 19px; object-fit: contain; margin-right: -3px; opacity: .92; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+  .captured .mat { margin-left: 7px; font-size: 11px; font-weight: 800; color: var(--muted); }
+  .badge {
+    font-size: 9px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase;
+    padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(147, 197, 253, .55);
+    color: #bfdbfe; background: rgba(37, 99, 235, .22);
+  }
+  .clock {
+    font-variant-numeric: tabular-nums; font-weight: 800; font-size: 16px;
+    padding: 5px 10px; border-radius: 10px; min-width: 66px; text-align: center;
+    background: rgba(0, 0, 0, .38); border: 1px solid rgba(232, 184, 92, .22); color: var(--cream);
+  }
+  .clock.active { background: linear-gradient(180deg, #f6d58e, #d5a04a); color: #2a170b; border-color: #ffe9bd; }
+  .clock.low { color: #ff9c8f; }
+  .clock.active.low { color: #8f1d12; }
+
+  .board-frame {
+    padding: clamp(6px, 1.7vw, 12px);
+    border-radius: 18px;
+    background: linear-gradient(145deg, #5d3c23, #2a190f 46%, #4b301c);
+    border: 1px solid rgba(232, 184, 92, .38);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 220, 160, .28), inset 0 -2px 6px rgba(0, 0, 0, .55);
+  }
+  .board {
+    position: relative; display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    aspect-ratio: 1 / 1; width: 100%;
+    border-radius: 10px; overflow: hidden;
+    background-color: #6b4a2e;
+    background-size: 100% 100%; background-position: center;
+    box-shadow: inset 0 0 22px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .5);
+    touch-action: manipulation;
+  }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .tint { position: absolute; inset: 0; pointer-events: none; transition: background .15s; }
+  .sq.last > .tint { background: rgba(255, 196, 84, .27); }
+  .sq.origin > .tint { box-shadow: inset 0 0 0 3px var(--violet); background: rgba(192, 132, 252, .2); }
+  .sq.sel > .tint { background: rgba(255, 205, 96, .44); box-shadow: inset 0 0 0 3px #ffd36b; }
+  .sq.pend > .tint { background: rgba(103, 232, 249, .27); box-shadow: inset 0 0 0 3px var(--cyan), inset 0 0 16px rgba(103, 232, 249, .55); animation: pulse 1.25s ease-in-out infinite; }
+  .sq.check > .tint { background: radial-gradient(circle at 50% 50%, rgba(224, 60, 50, .92), rgba(224, 60, 50, .22) 62%, transparent 78%); }
+  .piece {
+    position: relative; z-index: 1; width: 86%; height: 86%; object-fit: contain;
+    pointer-events: none; user-select: none; -webkit-user-drag: none;
+    filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .5));
+    transition: transform .14s ease;
+  }
+  .sq.sel > .piece { transform: scale(1.07) translateY(-4%); }
+  .sq.pend > .piece, .sq.target > .piece { transform: none; }
+  .dot {
+    display: none; position: absolute; width: 27%; height: 27%; border-radius: 50%;
+    background: rgba(20, 12, 8, .5); box-shadow: 0 0 0 2px rgba(255, 246, 224, .5), 0 0 10px rgba(0, 0, 0, .4);
+    pointer-events: none; z-index: 2;
+  }
+  .sq.target > .dot { display: block; }
+  .sq.capture > .dot { display: none; }
+  .ring {
+    display: none; position: absolute; inset: 5%; border-radius: 50%;
+    border: 4px solid rgba(246, 213, 142, .95);
+    box-shadow: 0 0 14px rgba(232, 184, 92, .85), inset 0 0 12px rgba(232, 184, 92, .55);
+    pointer-events: none; z-index: 2;
+  }
+  .sq.capture.target > .ring { display: block; }
+  .wall {
+    display: none; position: absolute; inset: 5%; z-index: 2; pointer-events: none;
+    background: url('/assets/ui/wall_block.png') center / cover; border-radius: 6px;
+    box-shadow: 0 0 0 2px rgba(103, 232, 249, .8), 0 0 14px rgba(103, 232, 249, .55);
+    animation: pop .22s ease;
+  }
+  .sq.wall > .wall { display: block; }
+  .protect {
+    display: none; position: absolute; inset: 3%; z-index: 2; pointer-events: none; border-radius: 50%;
+    border: 3px dashed rgba(147, 197, 253, .95);
+    box-shadow: 0 0 10px rgba(96, 165, 250, .7), inset 0 0 8px rgba(96, 165, 250, .35);
+  }
+  .sq.protect > .protect { display: block; }
+  .coord {
+    position: absolute; z-index: 3; pointer-events: none;
+    font-size: clamp(8px, 1.7vw, 11px); font-weight: 800;
+    color: rgba(255, 244, 220, .86); text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
+  }
+  .coord.file { right: 4px; bottom: 2px; }
+  .coord.rank { left: 4px; top: 2px; }
+
+  .turn-line { text-align: center; font-size: 12.5px; font-weight: 700; color: var(--muted); letter-spacing: .3px; min-height: 18px; margin: 2px 0 4px; }
+  .turn-line.you { color: var(--gold-soft); }
+
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin: 6px 0; padding: 9px 12px; border-radius: 13px; font-size: 13px; font-weight: 700;
+    background: rgba(232, 184, 92, .14); border: 1px solid rgba(232, 184, 92, .5); color: var(--gold-soft);
+  }
+  .banner .row { display: flex; gap: 6px; }
+
+  .prompt-panel {
+    margin: 8px 0; padding: 11px 13px; border-radius: 15px;
+    background: linear-gradient(180deg, rgba(62, 38, 21, .96), rgba(29, 17, 10, .96));
+    border: 1px solid var(--gold); box-shadow: 0 0 24px rgba(232, 184, 92, .2);
+  }
+  .prompt-kicker { font-size: 10px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; color: var(--gold); margin-bottom: 3px; }
+  .prompt-text { font-size: 13.5px; font-weight: 600; line-height: 1.35; margin-bottom: 8px; }
+  .prompt-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .section-label { font-size: 10px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted); margin: 10px 2px 2px; }
+  .hand { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 9px; scrollbar-width: thin; scrollbar-color: rgba(232,184,92,.4) transparent; }
+  .hand::-webkit-scrollbar { height: 6px; }
+  .hand::-webkit-scrollbar-thumb { background: rgba(232, 184, 92, .4); border-radius: 3px; }
+  .card-btn {
+    flex: 0 0 auto; padding: 0; border: 2px solid transparent; border-radius: 11px;
+    background: rgba(0, 0, 0, .35); cursor: pointer; overflow: hidden; position: relative;
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+  }
+  .card-btn img { display: block; width: 68px; height: auto; border-radius: 8px; pointer-events: none; }
+  .card-btn:not(:disabled):hover { transform: translateY(-3px); }
+  .card-btn:not(:disabled):active { transform: scale(.96); }
+  .card-btn:disabled { opacity: .45; cursor: default; }
+  .card-btn.active { border-color: var(--gold); box-shadow: 0 0 14px rgba(232, 184, 92, .6); }
+  .card-btn.used { opacity: .4; }
+  .card-btn.used::after {
+    content: "USED"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 6, 4, .72); color: var(--cream); font-size: 11px; font-weight: 800; letter-spacing: 1.4px;
+    pointer-events: none;
+  }
+
+  .log-panel { margin-top: 8px; padding: 9px 11px; border-radius: 14px; background: var(--panel); border: 1px solid var(--panel-border); }
+  .log-panel .section-label { margin: 0 0 5px; }
+  #log { max-height: 118px; overflow-y: auto; font-size: 12.5px; line-height: 1.55; scrollbar-width: thin; scrollbar-color: rgba(232,184,92,.4) transparent; }
+  #log::-webkit-scrollbar { width: 6px; }
+  #log::-webkit-scrollbar-thumb { background: rgba(232, 184, 92, .4); border-radius: 3px; }
+  .log-line { display: flex; gap: 6px; color: #e9dbc2; padding: 0 2px; }
+  .log-line .num { color: var(--muted); font-weight: 700; min-width: 26px; font-variant-numeric: tabular-nums; }
+  .log-line.card { color: var(--gold-soft); }
+  .log-line.empty { color: var(--muted); font-style: italic; }
+  .log-line.latest { font-weight: 800; color: #fff7e6; }
+
+  .footer-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+  .btn {
+    appearance: none; cursor: pointer; font-family: inherit;
+    border: 1px solid rgba(232, 184, 92, .45);
+    background: linear-gradient(180deg, #4a2f1b, #2c1a10);
+    color: var(--cream); padding: 9px 14px; border-radius: 11px;
+    font-weight: 800; font-size: 12.5px; letter-spacing: .2px;
+    box-shadow: 0 3px 9px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 220, 160, .14);
+    transition: transform .1s ease, filter .1s ease;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn.primary { background: linear-gradient(180deg, #f4cd7c, #c9923c); color: #2a170b; border-color: #ffe7b5; }
+  .btn.ghost { background: rgba(0, 0, 0, .28); }
+  .btn.danger { background: linear-gradient(180deg, #7c3028, #4b1c17); border-color: rgba(224, 87, 74, .65); color: #ffe0db; }
+  .btn:disabled { opacity: .42; cursor: default; transform: none; }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 18px;
+    background: rgba(9, 5, 3, .76); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    animation: fade .18s ease;
+  }
+  .modal {
+    width: 100%; max-width: 370px; border-radius: 20px; padding: 22px 20px 18px; text-align: center;
+    background: linear-gradient(170deg, #3b2415, #1f120a 65%, #2b1a10);
+    border: 1px solid rgba(232, 184, 92, .55);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 224, 170, .25);
+  }
+  .modal-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .modal-kicker.win { color: #86efac; }
+  .modal-kicker.lose { color: #ff9c8f; }
+  .modal h2 { margin: 0 0 4px; font-family: Georgia, "Times New Roman", serif; font-size: 29px; font-weight: 700; color: var(--gold-soft); letter-spacing: .3px; }
+  .modal .modal-title { font-size: 13px; font-weight: 800; color: var(--cream); margin-bottom: 5px; }
+  .modal .modal-detail { font-size: 13px; color: var(--muted); line-height: 1.45; margin-bottom: 14px; }
+  .modal .modal-note { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+  .modal-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .promo-options { display: flex; gap: 8px; justify-content: center; margin: 12px 0 14px; }
+  .promo-btn {
+    appearance: none; cursor: pointer; width: 66px; height: 66px; border-radius: 14px; padding: 4px;
+    background: rgba(0, 0, 0, .35); border: 1px solid rgba(232, 184, 92, .4);
+    transition: transform .1s ease, border-color .1s ease;
+  }
+  .promo-btn img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .promo-btn:hover { border-color: var(--gold); transform: translateY(-2px); }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(12px);
+    z-index: 80; max-width: 88vw; padding: 10px 16px; border-radius: 12px;
+    background: rgba(40, 16, 12, .96); border: 1px solid rgba(224, 87, 74, .7); color: #ffe3de;
+    font-size: 13px; font-weight: 700; text-align: center; opacity: 0; pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease; box-shadow: 0 10px 26px rgba(0, 0, 0, .55);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+  @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  @media (min-width: 600px) {
+    #app { padding-top: 18px; }
+    .card-btn img { width: 76px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: .001s !important; transition-duration: .001s !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">&#9822;</div>
+      <div>
+        <div class="brand-name">Pocket Chess</div>
+        <div class="brand-sub">Safari Opponent</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <span class="room-badge" id="roomBadge" hidden></span>
+      <span class="pill connecting" id="connPill">Connecting</span>
+      <button class="icon-btn" id="muteBtn" type="button" title="Mute sounds" aria-label="Mute sounds">&#128266;</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="playerbar" id="topBar"></div>
+    <div class="board-frame">
+      <div class="board" id="board" role="grid" aria-label="Chess board, Black view"></div>
+    </div>
+    <div class="playerbar" id="bottomBar"></div>
+    <div class="turn-line" id="turnLine"></div>
+    <div class="banner" id="drawBanner" hidden></div>
+    <div class="prompt-panel" id="promptPanel" hidden></div>
+    <section id="handSection" hidden>
+      <div class="section-label">Your Power Cards</div>
+      <div class="hand" id="hand"></div>
+    </section>
+    <div class="log-panel">
+      <div class="section-label">Moves</div>
+      <div id="log"><div class="log-line empty">The game has not started yet.</div></div>
+    </div>
+    <div class="footer-actions">
+      <button class="btn ghost" id="offerBtn" type="button">Offer draw</button>
+      <button class="btn ghost" id="resultBtn" type="button" hidden>Show result</button>
+      <button class="btn danger" id="resignBtn" type="button">Resign</button>
+    </div>
+  </main>
+</div>
+
+<!-- Promotion picker -->
+<div class="overlay" id="promoOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Choose promotion">
+    <div class="modal-kicker">Promotion</div>
+    <h2>Choose a piece</h2>
+    <div class="promo-options" id="promoOptions"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="promoCancel" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Game over -->
+<div class="overlay" id="resultOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Game over">
+    <div class="modal-kicker" id="resultKicker">Game over</div>
+    <h2 id="resultHeadline">Game over</h2>
+    <div class="modal-title" id="resultTitle"></div>
+    <div class="modal-detail" id="resultDetail"></div>
+    <div class="modal-actions">
+      <button class="btn primary" id="resultClose" type="button">View board</button>
+    </div>
+    <div class="modal-note">Waiting for the host to start a new game&hellip; The board resets here automatically.</div>
+  </div>
+</div>
+
+<!-- Host disconnected / room problem -->
+<div class="overlay" id="goneOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Connection problem">
+    <div class="modal-kicker lose">Connection</div>
+    <h2>Host disconnected</h2>
+    <div class="modal-detail" id="goneDetail">The host iPhone stopped sharing this room. Ask the host to open the room again, then reload this page.</div>
+    <div class="modal-actions">
+      <button class="btn primary" id="goneReload" type="button">Reload</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+(function () {
+  // ---------------------------------------------------------------- constants
+  var BOARD_THEMES = ['walnut', 'green', 'slate', 'burgundy'];
+  var KINDS = ['queen', 'rook', 'bishop', 'knight'];
+  var KIND_NAMES = { queen: 'Queen', rook: 'Rook', bishop: 'Bishop', knight: 'Knight' };
+  var PIECE_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+
+  // ---------------------------------------------------------------- elements
+  var boardEl = document.getElementById('board');
+  var topBarEl = document.getElementById('topBar');
+  var bottomBarEl = document.getElementById('bottomBar');
+  var turnLineEl = document.getElementById('turnLine');
+  var drawBannerEl = document.getElementById('drawBanner');
+  var promptPanelEl = document.getElementById('promptPanel');
+  var handSectionEl = document.getElementById('handSection');
+  var handEl = document.getElementById('hand');
+  var logEl = document.getElementById('log');
+  var offerBtn = document.getElementById('offerBtn');
+  var resignBtn = document.getElementById('resignBtn');
+  var resultBtn = document.getElementById('resultBtn');
+  var muteBtn = document.getElementById('muteBtn');
+  var connPill = document.getElementById('connPill');
+  var roomBadge = document.getElementById('roomBadge');
+  var promoOverlay = document.getElementById('promoOverlay');
+  var promoOptions = document.getElementById('promoOptions');
+  var resultOverlay = document.getElementById('resultOverlay');
+  var goneOverlay = document.getElementById('goneOverlay');
+  var toastEl = document.getElementById('toast');
+
+  // ---------------------------------------------------------------- state
+  var state = {
+    room: '',
+    ws: null,
+    connected: false,
+    hostGone: false,
+    reconnectAttempts: 0,
+    reconnectTimer: null,
+    pingTimer: null,
+    snap: null,
+    selected: null,
+    promo: null,
+    showResult: true,
+    soundMuted: false,
+    toastTimer: null,
+    logKey: ''
+  };
+
+  // ---------------------------------------------------------------- utilities
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function pieceTheme(snap) {
+    return snap && snap.theme && snap.theme.piece === 'classic' ? 'classic' : 'gilded';
+  }
+
+  function pieceSrc(code, theme) {
+    return '/assets/pieces/piece_' + theme + '_' + code + '.png';
+  }
+
+  function boardTheme(snap) {
+    var name = snap && snap.theme && snap.theme.board;
+    return BOARD_THEMES.indexOf(name) >= 0 ? name : 'walnut';
+  }
+
+  function formatClock(ms) {
+    var total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function getRoom() {
+    var match = /\/join\/([A-Za-z0-9]+)/.exec(location.pathname || '');
+    if (match) return match[1].toUpperCase();
+    try {
+      var query = new URLSearchParams(location.search || '').get('room');
+      if (query) return String(query).toUpperCase();
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+
+  function send(payload) {
+    if (!state.ws || state.ws.readyState !== 1) return false;
+    try {
+      state.ws.send(JSON.stringify(payload));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- audio
+  function playSound(name) {
+    if (state.soundMuted) return;
+    var snap = state.snap;
+    if (snap && snap.soundEnabled === false) return;
+    try {
+      var player = new Audio('/assets/audio/' + name + '.wav');
+      player.volume = 0.7;
+      var promise = player.play();
+      if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+    } catch (e) { /* audio unavailable */ }
+  }
+
+  function cardSound(cardID) {
+    if (!cardID) return 'card';
+    if (cardID === 'rook_cannon') return 'cannon';
+    if (cardID === 'queen_sniper' || cardID === 'bishop_long_shot') return 'sniper';
+    if (cardID === 'king_royal_shield' || cardID === 'bishop_color_control') return 'shield';
+    if (cardID === 'queen_chaos_move') return 'chaos';
+    if (/teleport|retreat|swap|portal|jump/.test(cardID)) return 'teleport';
+    return 'card';
+  }
+
+  function playSnapshotSounds(previous, current) {
+    if (!previous || previous.gameNumber !== current.gameNumber) return;
+    var oldEvents = previous.events || [];
+    var newEvents = current.events || [];
+    if (!newEvents.length || newEvents.length <= oldEvents.length) return;
+    var last = newEvents[newEvents.length - 1];
+    var oldCaptured = previous.captured ? ((previous.captured.white || []).length + (previous.captured.black || []).length) : 0;
+    var newCaptured = current.captured ? ((current.captured.white || []).length + (current.captured.black || []).length) : 0;
+    var notation = String(last.notation || '');
+    if (last.isCard) {
+      playSound(cardSound(last.cardID));
+      return;
+    }
+    if (last.isCheckmate) { playSound('checkmate'); return; }
+    if (last.isCheck) { playSound('check'); return; }
+    if (newCaptured > oldCaptured) { playSound('capture'); return; }
+    if (notation.indexOf('O-O') === 0) { playSound('castle'); return; }
+    if (notation.indexOf('=') >= 0) { playSound('promotion'); return; }
+    playSound('move');
+  }
+
+  function playGameOverSound(previous, current) {
+    if (!current || !current.status || !current.status.isOver) return;
+    if (previous && previous.status && previous.status.isOver) return;
+    if (current.status.kind === 'checkmate') return; // already played with the event
+    playSound('draw');
+  }
+
+  // ---------------------------------------------------------------- toast / connection UI
+  function showToast(message) {
+    if (!message) return;
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+  }
+
+  function setConnection(kind) {
+    connPill.classList.remove('online', 'connecting', 'offline');
+    connPill.classList.add(kind);
+    connPill.textContent = kind === 'online' ? 'Connected' : kind === 'connecting' ? 'Reconnecting…' : 'Host disconnected';
+  }
+
+  function showHostGone(detail) {
+    state.hostGone = true;
+    if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
+    if (state.pingTimer) { clearInterval(state.pingTimer); state.pingTimer = null; }
+    setConnection('offline');
+    if (detail) document.getElementById('goneDetail').textContent = detail;
+    goneOverlay.hidden = false;
+    try { if (state.ws) state.ws.close(); } catch (e) { /* ignore */ }
+  }
+
+  // ---------------------------------------------------------------- websocket
+  function connect() {
+    if (!state.room || state.hostGone) return;
+    if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
+    var ws;
+    try {
+      var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      ws = new WebSocket(scheme + location.host + '/ws');
+    } catch (e) {
+      scheduleReconnect();
+      return;
+    }
+    state.ws = ws;
+    setConnection('connecting');
+    ws.onopen = function () {
+      if (state.ws !== ws) return;
+      state.connected = true;
+      state.reconnectAttempts = 0;
+      setConnection('online');
+      send({ type: 'join', room: state.room });
+      if (state.pingTimer) clearInterval(state.pingTimer);
+      state.pingTimer = setInterval(function () {
+        if (state.ws === ws && ws.readyState === 1) send({ type: 'ping' });
+      }, 20000);
+    };
+    ws.onmessage = function (event) {
+      if (state.ws !== ws) return;
+      handleMessage(event.data);
+    };
+    ws.onclose = function () {
+      if (state.ws !== ws) return;
+      state.connected = false;
+      if (state.pingTimer) { clearInterval(state.pingTimer); state.pingTimer = null; }
+      if (!state.hostGone) scheduleReconnect();
+    };
+    ws.onerror = function () {
+      try { ws.close(); } catch (e) { /* ignore */ }
+    };
+  }
+
+  function scheduleReconnect() {
+    if (state.hostGone) return;
+    state.reconnectAttempts += 1;
+    setConnection('connecting');
+    if (state.reconnectAttempts > 5) {
+      showHostGone('The host iPhone stopped sharing this room. Ask the host to open the room again, then reload this page.');
+      return;
+    }
+    connPill.textContent = 'Reconnecting… ' + state.reconnectAttempts + '/5';
+    if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = setTimeout(function () {
+      state.reconnectTimer = null;
+      state.ws = null;
+      connect();
+    }, 2000);
+  }
+
+  function handleMessage(raw) {
+    var msg;
+    try { msg = JSON.parse(raw); } catch (e) { return; }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'snapshot' && msg.snapshot) {
+      applySnapshot(msg.snapshot);
+      return;
+    }
+    if (msg.type === 'error') {
+      showToast(msg.message || 'The host reported an error.');
+      if (msg.message && /room code/i.test(String(msg.message))) {
+        showHostGone('That room code is not open on the host iPhone. Scan the QR code again or reload this page.');
+      }
+      return;
+    }
+    if (msg.type === 'hello') {
+      if (state.room) roomBadge.textContent = 'Room ' + state.room;
+      return;
+    }
+  }
+
+  function applySnapshot(snap) {
+    var previous = state.snap;
+    if (!snap || typeof snap !== 'object') return;
+    if (previous && snap.gameNumber === previous.gameNumber &&
+        typeof snap.revision === 'number' && typeof previous.revision === 'number' &&
+        snap.revision <= previous.revision) {
+      return;
+    }
+    state.snap = snap;
+
+    if (!previous || previous.gameNumber !== snap.gameNumber) {
+      state.selected = null;
+      state.promo = null;
+      state.showResult = true;
+    }
+    if (snap.pending) state.promo = null;
+    if (state.promo && (snap.status && snap.status.isOver)) state.promo = null;
+
+    if (state.selected !== null) {
+      var selectedCode = snap.board ? snap.board[state.selected] : null;
+      if (!selectedCode || selectedCode.charAt(0) !== 'b' || snap.pending ||
+          (snap.status && snap.status.isOver) || snap.sideToMove !== 'black') {
+        state.selected = null;
+      }
+    }
+
+    renderAll();
+    playSnapshotSounds(previous, snap);
+    playGameOverSound(previous, snap);
+  }
+
+  // ---------------------------------------------------------------- rendering
+  function buildBoard() {
+    var html = '';
+    for (var p = 0; p < 64; p++) {
+      var row = p >> 3;
+      var col = p & 7;
+      var square = row * 8 + (7 - col);
+      html += '<div class="sq" data-sq="' + square + '" role="gridcell">';
+      html += '<div class="tint"></div>';
+      if (row === 7) html += '<span class="coord file">' + 'abcdefgh'.charAt(7 - col) + '</span>';
+      if (col === 0) html += '<span class="coord rank">' + (row + 1) + '</span>';
+      html += '<div class="dot"></div><div class="ring"></div><div class="wall"></div><div class="protect"></div>';
+      html += '<img class="piece" alt="" draggable="false">';
+      html += '</div>';
+    }
+    boardEl.innerHTML = html;
+  }
+
+  function renderAll() {
+    var snap = state.snap;
+    renderBoard(snap);
+    renderBars(snap);
+    renderTurnLine(snap);
+    renderDrawBanner(snap);
+    renderPower(snap);
+    renderLog(snap);
+    renderPromotion();
+    renderResult(snap);
+    renderFooter(snap);
+  }
+
+  function renderBoard(snap) {
+    var cells = boardEl.children;
+    if (!snap) {
+      for (var i = 0; i < cells.length; i++) cells[i].className = 'sq';
+      return;
+    }
+    var theme = pieceTheme(snap);
+    boardEl.style.backgroundImage = "url('/assets/board/board_" + boardTheme(snap) + ".png')";
+
+    var board = snap.board || [];
+    var legal = snap.legalMoves || [];
+    var pending = snap.pending || null;
+    var effects = snap.effects || null;
+    var myPending = pending && pending.actor === 'black';
+    var myTurn = snap.sideToMove === 'black' && !(snap.status && snap.status.isOver) && !pending;
+
+    var targets = {};
+    if (state.selected !== null && myTurn) {
+      for (var m = 0; m < legal.length; m++) {
+        if (legal[m] && legal[m].from === state.selected) {
+          var t = legal[m].to;
+          var capture = !!board[t] || !!legal[m].isEnPassant;
+          targets[t] = targets[t] || capture;
+        }
+      }
+    }
+    var pendingSet = {};
+    if (myPending && Array.isArray(pending.validSquares)) {
+      for (var v = 0; v < pending.validSquares.length; v++) pendingSet[pending.validSquares[v]] = true;
+    }
+    var wallSet = {}, protectSet = {};
+    if (effects) {
+      (effects.walls || []).forEach(function (s) { wallSet[s] = true; });
+      (effects.protectedBlack || []).forEach(function (s) { protectSet[s] = true; });
+      (effects.protectedWhite || []).forEach(function (s) { protectSet[s] = true; });
+    }
+    var last = snap.lastMove || null;
+
+    for (var p = 0; p < 64; p++) {
+      var cell = cells[p];
+      var row = p >> 3, col = p & 7;
+      var sq = row * 8 + (7 - col);
+      var classes = ['sq'];
+      if (last && (last.from === sq || last.to === sq)) classes.push('last');
+      if (snap.checkedKingSquare === sq) classes.push('check');
+      if (state.selected === sq) classes.push('sel');
+      if (pending && pending.origin === sq) classes.push('origin');
+      if (pending && pending.firstTarget === sq) classes.push('origin');
+      if (targets[sq] !== undefined) {
+        classes.push('target');
+        if (targets[sq]) classes.push('capture');
+      }
+      if (pendingSet[sq]) classes.push('pend');
+      if (wallSet[sq]) classes.push('wall');
+      if (protectSet[sq]) classes.push('protect');
+      cell.className = classes.join(' ');
+
+      var img = cell.querySelector('.piece');
+      var code = board[sq] || null;
+      if (code) {
+        var src = pieceSrc(code, theme);
+        if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+        img.style.display = 'block';
+        img.alt = code;
+      } else {
+        img.style.display = 'none';
+        img.removeAttribute('src');
+        img.alt = '';
+      }
+    }
+  }
+
+  function renderBar(el, snap, color) {
+    if (!snap) { el.innerHTML = ''; el.classList.remove('turn'); return; }
+    var isBlack = color === 'black';
+    var name = isBlack ? (snap.blackName || 'You (Safari)') : (snap.whiteName || 'Host (iPhone)');
+    var captured = (snap.captured && (isBlack ? snap.captured.black : snap.captured.white)) || [];
+    var opponentCaptured = (snap.captured && (isBlack ? snap.captured.white : snap.captured.black)) || [];
+    var theme = pieceTheme(snap);
+    var myMaterial = 0, theirMaterial = 0;
+    captured.forEach(function (code) { myMaterial += PIECE_VALUES[String(code).charAt(1)] || 0; });
+    opponentCaptured.forEach(function (code) { theirMaterial += PIECE_VALUES[String(code).charAt(1)] || 0; });
+    var advantage = myMaterial - theirMaterial;
+    var isOver = snap.status && snap.status.isOver;
+    var active = snap.sideToMove === color && !isOver;
+    if (active) el.classList.add('turn'); else el.classList.remove('turn');
+
+    var html = '<div class="pb-main"><div class="pb-row1"><span class="pb-name">' + esc(name) + '</span>';
+    if (isBlack) html += '<span class="pb-you">You</span>';
+    if (snap.effects && ((isBlack && snap.effects.shieldBlack) || (!isBlack && snap.effects.shieldWhite))) {
+      html += '<span class="badge">Shielded</span>';
+    }
+    html += '</div><div class="captured">';
+    captured.forEach(function (code) {
+      html += '<img alt="" draggable="false" src="' + pieceSrc(esc(code), theme) + '">';
+    });
+    if (advantage > 0) html += '<span class="mat">+' + advantage + '</span>';
+    html += '</div></div>';
+
+    if (snap.clock && snap.clock.enabled) {
+      var ms = isBlack ? snap.clock.blackMs : snap.clock.whiteMs;
+      var running = snap.clock.running === color && !isOver;
+      var clockClass = 'clock' + (running ? ' active' : '') + ((Number(ms) || 0) < 30000 ? ' low' : '');
+      html += '<span class="' + clockClass + '">' + formatClock(ms) + '</span>';
+    }
+    el.innerHTML = html;
+  }
+
+  function renderBars(snap) {
+    renderBar(topBarEl, snap, 'white');
+    renderBar(bottomBarEl, snap, 'black');
+  }
+
+  function renderTurnLine(snap) {
+    if (!snap || !snap.status) { turnLineEl.textContent = 'Connecting to the host…'; turnLineEl.classList.remove('you'); return; }
+    if (snap.status.isOver) { turnLineEl.textContent = snap.status.title || 'Game over'; turnLineEl.classList.remove('you'); return; }
+    if (snap.pending) {
+      var mine = snap.pending.actor === 'black';
+      turnLineEl.textContent = mine ? 'Power Card: ' + (snap.pending.prompt || 'choose a target') : 'White is using a Power Card…';
+      turnLineEl.classList.toggle('you', mine);
+      return;
+    }
+    if (snap.sideToMove === 'black') {
+      turnLineEl.textContent = state.selected !== null ? 'Choose a highlighted square' : 'Your turn — tap a piece to move';
+      turnLineEl.classList.add('you');
+    } else {
+      turnLineEl.textContent = 'White is thinking…';
+      turnLineEl.classList.remove('you');
+    }
+  }
+
+  function renderDrawBanner(snap) {
+    if (!snap || !snap.status || snap.status.isOver || !snap.drawOfferBy) {
+      drawBannerEl.hidden = true;
+      drawBannerEl.innerHTML = '';
+      return;
+    }
+    drawBannerEl.hidden = false;
+    if (snap.drawOfferBy === 'white') {
+      drawBannerEl.innerHTML = '<span>White offers a draw.</span><span class="row">' +
+        '<button class="btn primary" type="button" data-draw="accept">Accept</button>' +
+        '<button class="btn ghost" type="button" data-draw="decline">Decline</button></span>';
+    } else {
+      drawBannerEl.innerHTML = '<span>Draw offer sent — waiting for White…</span>';
+    }
+  }
+
+  function renderPower(snap) {
+    if (!snap || snap.mode !== 'power' || !snap.hands || !Array.isArray(snap.hands.black)) {
+      handSectionEl.hidden = true;
+      promptPanelEl.hidden = true;
+      promptPanelEl.innerHTML = '';
+      return;
+    }
+    var myHand = snap.hands.black;
+    var pending = snap.pending || null;
+    var isOver = snap.status && snap.status.isOver;
+    var canPlay = !isOver && snap.sideToMove === 'black' && !pending;
+
+    handSectionEl.hidden = false;
+    var html = '';
+    myHand.forEach(function (item) {
+      if (!item || !item.cardID) return;
+      var used = !!item.used;
+      var cls = 'card-btn' + (used ? ' used' : '') + (pending && pending.cardID === item.cardID ? ' active' : '');
+      var disabled = used || !canPlay;
+      html += '<button class="' + cls + '" type="button" data-card="' + esc(item.cardID) + '"' +
+        (disabled ? ' disabled' : '') + ' aria-label="Play card ' + esc(item.cardID) + '">' +
+        '<img alt="" draggable="false" src="/assets/cards/card_' + esc(item.cardID) + '.png"></button>';
+    });
+    if (!myHand.length) html = '<div class="log-line empty">No cards in hand.</div>';
+    handEl.innerHTML = html;
+
+    if (!pending) {
+      promptPanelEl.hidden = true;
+      promptPanelEl.innerHTML = '';
+      return;
+    }
+    promptPanelEl.hidden = false;
+    var isMine = pending.actor === 'black';
+    var phtml = '<div class="prompt-kicker">' + (isMine ? 'Power Card' : 'White\'s Power Card') + '</div>';
+    phtml += '<div class="prompt-text">' + esc(pending.prompt || (isMine ? 'Choose a target on the board.' : 'White is choosing a target…')) + '</div>';
+    if (isMine) {
+      var options = pending.options || [];
+      var labels = pending.optionLabels || [];
+      var hasButtons = options.length > 0 || pending.allowsFinish;
+      if (hasButtons) {
+        phtml += '<div class="prompt-actions">';
+        for (var i = 0; i < options.length; i++) {
+          phtml += '<button class="btn primary" type="button" data-action="choice" data-choice="' + esc(options[i]) + '">' +
+            esc(labels[i] || options[i]) + '</button>';
+        }
+        if (pending.allowsFinish) {
+          phtml += '<button class="btn primary" type="button" data-action="finish">Finish</button>';
+        }
+        phtml += '<button class="btn ghost" type="button" data-action="cancel">Cancel</button>';
+        phtml += '</div>';
+      } else {
+        phtml += '<div class="prompt-actions">' +
+          '<button class="btn ghost" type="button" data-action="cancel">Cancel card</button></div>';
+      }
+    }
+    promptPanelEl.innerHTML = phtml;
+  }
+
+  function renderLog(snap) {
+    var events = (snap && snap.events) || [];
+    var key = (snap ? snap.gameNumber : 0) + '|' + events.length + '|' +
+      (events.length ? (events[events.length - 1].title || '') + '|' + (events[events.length - 1].notation || '') : '');
+    if (key === state.logKey) return;
+    state.logKey = key;
+    if (!events.length) {
+      logEl.innerHTML = '<div class="log-line empty">The game has not started yet.</div>';
+      return;
+    }
+    var html = '';
+    events.forEach(function (ev, index) {
+      if (!ev) return;
+      var prefix = ev.color === 'white' ? ev.moveNumber + '.' : ev.moveNumber + '…';
+      var text = ev.notation || ev.title || '';
+      var cls = 'log-line' + (ev.isCard ? ' card' : '') + (index === events.length - 1 ? ' latest' : '');
+      html += '<div class="' + cls + '"><span class="num">' + esc(prefix) + '</span><span>' + esc(text) + '</span></div>';
+    });
+    logEl.innerHTML = html;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function renderPromotion() {
+    if (!state.promo) { promoOverlay.hidden = true; return; }
+    var theme = pieceTheme(state.snap);
+    var codes = { queen: 'bQ', rook: 'bR', bishop: 'bB', knight: 'bN' };
+    var html = '';
+    KINDS.forEach(function (kind) {
+      html += '<button class="promo-btn" type="button" data-kind="' + kind + '" title="' + KIND_NAMES[kind] + '">' +
+        '<img alt="' + KIND_NAMES[kind] + '" draggable="false" src="' + pieceSrc(codes[kind], theme) + '"></button>';
+    });
+    promoOptions.innerHTML = html;
+    promoOverlay.hidden = false;
+  }
+
+  function renderResult(snap) {
+    var over = !!(snap && snap.status && snap.status.isOver);
+    if (!over || !state.showResult) { resultOverlay.hidden = true; return; }
+    var st = snap.status;
+    var kicker = document.getElementById('resultKicker');
+    kicker.className = 'modal-kicker' + (st.winner === 'black' ? ' win' : st.winner === 'white' ? ' lose' : '');
+    kicker.textContent = st.winner === 'black' ? 'Victory' : st.winner === 'white' ? 'Defeat' : 'Draw';
+    document.getElementById('resultHeadline').textContent = st.headline || 'Game over';
+    document.getElementById('resultTitle').textContent = st.title || '';
+    document.getElementById('resultDetail').textContent = st.detail || '';
+    resultOverlay.hidden = false;
+  }
+
+  function renderFooter(snap) {
+    var over = !!(snap && snap.status && snap.status.isOver);
+    var offer = snap ? snap.drawOfferBy : null;
+    offerBtn.disabled = !snap || over || offer === 'black';
+    offerBtn.textContent = offer === 'black' && !over ? 'Draw offer pending' : 'Offer draw';
+    offerBtn.hidden = over;
+    resignBtn.disabled = !snap || over;
+    resignBtn.hidden = over;
+    resultBtn.hidden = !over || state.showResult;
+  }
+
+  // ---------------------------------------------------------------- actions
+  function selectSquare(sq) {
+    var snap = state.snap;
+    if (!snap || state.hostGone || state.promo) return;
+    var isOver = snap.status && snap.status.isOver;
+
+    if (snap.pending) {
+      if (snap.pending.actor === 'black' && Array.isArray(snap.pending.validSquares) &&
+          snap.pending.validSquares.indexOf(sq) >= 0) {
+        send({ type: 'inputSquare', square: sq });
+        playSound('select');
+      }
+      return;
+    }
+    if (isOver || snap.sideToMove !== 'black') return;
+
+    var board = snap.board || [];
+    var legal = snap.legalMoves || [];
+
+    if (state.selected !== null) {
+      var moves = legal.filter(function (m) { return m && m.from === state.selected && m.to === sq; });
+      if (moves.length > 0) {
+        var promos = moves.filter(function (m) { return !!m.promotion; });
+        if (promos.length > 1) {
+          state.promo = { from: moves[0].from, to: moves[0].to };
+          renderPromotion();
+          return;
+        }
+        var chosen = moves[0];
+        state.selected = null;
+        send({ type: 'move', from: chosen.from, to: chosen.to, promotion: chosen.promotion || undefined });
+        playSound('select');
+        renderAll();
+        return;
+      }
+    }
+
+    var code = board[sq] || null;
+    if (state.selected === sq) {
+      state.selected = null;
+    } else if (code && code.charAt(0) === 'b') {
+      state.selected = sq;
+      playSound('select');
+    } else {
+      state.selected = null;
+    }
+    renderAll();
+  }
+
+  function choosePromotion(kind) {
+    if (!state.promo) return;
+    var promo = state.promo;
+    state.promo = null;
+    state.selected = null;
+    send({ type: 'move', from: promo.from, to: promo.to, promotion: kind });
+    playSound('select');
+    renderAll();
+  }
+
+  function onOfferDraw() {
+    var snap = state.snap;
+    if (!snap || (snap.status && snap.status.isOver)) return;
+    if (snap.drawOfferBy === 'white') {
+      send({ type: 'acceptDraw' });
+    } else if (snap.drawOfferBy !== 'black') {
+      send({ type: 'offerDraw' });
+      playSound('card');
+    }
+  }
+
+  function onResign() {
+    var snap = state.snap;
+    if (!snap || (snap.status && snap.status.isOver)) return;
+    if (window.confirm('Resign this game? White will win.')) {
+      send({ type: 'resign' });
+    }
+  }
+
+  // ---------------------------------------------------------------- events
+  boardEl.addEventListener('click', function (event) {
+    var cell = event.target.closest ? event.target.closest('.sq') : null;
+    if (!cell) return;
+    var sq = parseInt(cell.getAttribute('data-sq'), 10);
+    if (!isNaN(sq)) selectSquare(sq);
+  });
+
+  handEl.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('.card-btn') : null;
+    if (!button || button.disabled) return;
+    var cardID = button.getAttribute('data-card');
+    if (!cardID) return;
+    if (send({ type: 'beginCard', cardID: cardID })) playSound('select');
+  });
+
+  promptPanelEl.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('button') : null;
+    if (!button) return;
+    var action = button.getAttribute('data-action');
+    if (action === 'choice') {
+      var choice = button.getAttribute('data-choice');
+      if (choice) { send({ type: 'inputChoice', choice: choice }); playSound('select'); }
+    } else if (action === 'finish') {
+      send({ type: 'finishCard' });
+    } else if (action === 'cancel') {
+      send({ type: 'cancelCard' });
+    }
+  });
+
+  drawBannerEl.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('button') : null;
+    if (!button) return;
+    var choice = button.getAttribute('data-draw');
+    if (choice === 'accept') send({ type: 'acceptDraw' });
+    if (choice === 'decline') send({ type: 'declineDraw' });
+  });
+
+  promoOptions.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('.promo-btn') : null;
+    if (!button) return;
+    var kind = button.getAttribute('data-kind');
+    if (KINDS.indexOf(kind) >= 0) choosePromotion(kind);
+  });
+
+  document.getElementById('promoCancel').addEventListener('click', function () {
+    state.promo = null;
+    renderPromotion();
+  });
+
+  document.getElementById('resultClose').addEventListener('click', function () {
+    state.showResult = false;
+    renderResult(state.snap);
+    renderFooter(state.snap);
+  });
+
+  resultBtn.addEventListener('click', function () {
+    state.showResult = true;
+    renderResult(state.snap);
+    renderFooter(state.snap);
+  });
+
+  offerBtn.addEventListener('click', onOfferDraw);
+  resignBtn.addEventListener('click', onResign);
+
+  muteBtn.addEventListener('click', function () {
+    state.soundMuted = !state.soundMuted;
+    muteBtn.innerHTML = state.soundMuted ? '&#128263;' : '&#128266;';
+    muteBtn.title = state.soundMuted ? 'Unmute sounds' : 'Mute sounds';
+    muteBtn.setAttribute('aria-label', muteBtn.title);
+    if (!state.soundMuted) playSound('select');
+  });
+
+  document.getElementById('goneReload').addEventListener('click', function () {
+    location.reload();
+  });
+
+  // Unlock audio on the first user gesture (iOS Safari requirement).
+  document.addEventListener('touchend', function () { /* sounds use HTMLAudio on tap */ }, { passive: true });
+
+  // ---------------------------------------------------------------- boot
+  function boot() {
+    buildBoard();
+    state.room = getRoom();
+    if (state.room) {
+      roomBadge.hidden = false;
+      roomBadge.textContent = 'Room ' + state.room;
+    }
+    renderAll();
+    if (!state.room) {
+      showHostGone('Open the join link or scan the QR code shown on the host iPhone.');
+      return;
+    }
+    connect();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
