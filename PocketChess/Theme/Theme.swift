@@ -69,16 +69,16 @@ struct GoldButtonStyle: ButtonStyle {
     var compact = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: compact ? 12 : 15, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: compact ? 16 : 20, style: .continuous)
         configuration.label
-            .font(.system(compact ? .subheadline : .headline, design: .rounded).weight(.bold))
+            .font(.system(compact ? .footnote : .subheadline, design: .rounded).weight(.bold))
             .foregroundStyle(prominent ? Theme.ink : Theme.cream)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.vertical, compact ? 9 : 13)
-            .padding(.horizontal, 16)
+            .padding(.vertical, compact ? 7 : 10)
+            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: compact ? 40 : 50)
+            .frame(minHeight: compact ? 36 : 44)
             .background(
                 shape.fill(
                     prominent
@@ -130,8 +130,8 @@ struct ChipButton: View {
                 .font(.footnote.weight(.bold).monospacedDigit())
                 .foregroundStyle(selected ? Theme.ink : Theme.cream)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
                 .background(
                     Capsule().fill(selected
                                    ? AnyShapeStyle(LinearGradient(colors: [Theme.goldBright, tint], startPoint: .top, endPoint: .bottom))
@@ -148,7 +148,7 @@ struct PillButton: View {
     var title: String? = nil
     let icon: String
     var tint: Color = Theme.gold
-    var height: CGFloat = 36
+    var height: CGFloat = 32
     let action: () -> Void
 
     var body: some View {
@@ -193,7 +193,7 @@ struct MenuButton: View {
                         .fill(prominent
                               ? AnyShapeStyle(Color.black.opacity(0.14))
                               : AnyShapeStyle(LinearGradient(colors: [Theme.gold.opacity(0.26), Theme.goldDeep.opacity(0.16)], startPoint: .top, endPoint: .bottom)))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 36, height: 36)
                     Image(systemName: icon)
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(prominent ? Theme.ink : Theme.gold)
@@ -219,9 +219,9 @@ struct MenuButton: View {
                     .frame(width: 24, height: 24)
             }
             .foregroundStyle(prominent ? Theme.ink : Theme.cream)
-            .padding(.vertical, 9)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 60)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 54)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(prominent

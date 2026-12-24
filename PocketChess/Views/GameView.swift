@@ -392,11 +392,11 @@ struct GameToolbar: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: max(30, height - 2))
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(LinearGradient(colors: [Theme.panelLight.opacity(0.94), Theme.panel.opacity(0.96)], startPoint: .top, endPoint: .bottom))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(item.tint.opacity(0.34), lineWidth: 1)
                     )
                 }
@@ -703,10 +703,16 @@ struct PowerHandView: View {
                     .interpolation(.high)
                     .scaledToFit()
                     .frame(width: compact ? 46 : 54, height: compact ? 60 : 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(isPendingCard ? Theme.gold : Color.white.opacity(0.12), lineWidth: isPendingCard ? 2.5 : 1)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(LinearGradient(colors: [Color.white.opacity(0.22), Color.clear, Color.black.opacity(0.30)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .blendMode(.screen)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(isPendingCard ? Theme.gold : Color.white.opacity(0.16), lineWidth: isPendingCard ? 2.5 : 1)
                     )
                     .overlay(alignment: .bottom) {
                         if used {
@@ -719,7 +725,10 @@ struct PowerHandView: View {
                                 .padding(.bottom, 3)
                         }
                     }
-                    .shadow(color: isPendingCard ? Theme.gold.opacity(0.7) : .clear, radius: 6)
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
+                    .shadow(color: isPendingCard ? Theme.gold.opacity(0.75) : Theme.gold.opacity(0.18), radius: isPendingCard ? 10 : 4)
+                    .rotation3DEffect(.degrees(isPendingCard ? 10 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.7)
+                    .scaleEffect(isPendingCard ? 1.06 : 1)
                 Text(card.name)
                     .font(.system(size: compact ? 8 : 8.5, weight: .bold, design: .rounded))
                     .foregroundStyle(isPendingCard ? Theme.gold : Theme.cream.opacity(0.92))

@@ -20,7 +20,7 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
-  html, body { margin: 0; padding: 0; min-height: 100%; }
+  html, body { margin: 0; padding: 0; min-height: 100%; height: 100%; overflow: hidden; position: fixed; width: 100%; overscroll-behavior: none; }
   body {
     font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
     color: var(--cream);
@@ -29,10 +29,13 @@
       url('/assets/ui/bg_walnut.jpg') center / cover fixed;
     min-height: 100vh;
     min-height: 100dvh;
+    height: 100dvh;
+    overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
   #app {
     max-width: 560px; margin: 0 auto;
+    height: 100dvh; overflow: hidden;
     padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(34px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   }
   header {
@@ -125,9 +128,9 @@
     background-color: #6b4a2e;
     background-size: 100% 100%; background-position: center;
     box-shadow: inset 0 0 22px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .5);
-    touch-action: manipulation;
+    touch-action: none;
   }
-  .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
   .tint { position: absolute; inset: 0; pointer-events: none; transition: background .15s; }
   .sq.last > .tint { background: rgba(255, 196, 84, .27); }
   .sq.origin > .tint { box-shadow: inset 0 0 0 3px var(--violet); background: rgba(192, 132, 252, .2); }
@@ -204,11 +207,16 @@
   .hand::-webkit-scrollbar { height: 6px; }
   .hand::-webkit-scrollbar-thumb { background: rgba(232, 184, 92, .4); border-radius: 3px; }
   .card-btn {
-    flex: 0 0 auto; padding: 0; border: 2px solid transparent; border-radius: 11px;
-    background: rgba(0, 0, 0, .35); cursor: pointer; overflow: hidden; position: relative;
-    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+    flex: 0 0 auto; padding: 0; border: 2px solid transparent; border-radius: 16px;
+    background: linear-gradient(145deg, rgba(62, 38, 21, .9), rgba(24, 14, 9, .95));
+    cursor: pointer; overflow: hidden; position: relative;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 220, 160, .18);
+    transform-style: preserve-3d; perspective: 700px;
   }
-  .card-btn img { display: block; width: 68px; height: auto; border-radius: 8px; pointer-events: none; }
+  .card-btn img { display: block; width: 68px; height: auto; border-radius: 12px; pointer-events: none; transform: translateZ(18px); }
+  .card-btn:not(:disabled):hover { transform: perspective(700px) rotateY(-10deg) rotateX(6deg) translateY(-5px); border-color: var(--gold); box-shadow: 0 14px 26px rgba(0, 0, 0, .55), 0 0 16px rgba(232, 184, 92, .35); }
+  .card-btn:not(:disabled):active { transform: perspective(700px) rotateY(-4deg) rotateX(2deg) scale(.96); }
   .card-btn:not(:disabled):hover { transform: translateY(-3px); }
   .card-btn:not(:disabled):active { transform: scale(.96); }
   .card-btn:disabled { opacity: .45; cursor: default; }
@@ -237,8 +245,8 @@
     appearance: none; cursor: pointer; font-family: inherit;
     border: 1px solid rgba(232, 184, 92, .45);
     background: linear-gradient(180deg, #52341d, #2c1a10);
-    color: var(--cream); padding: 11px 16px; border-radius: 13px;
-    min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    color: var(--cream); padding: 8px 12px; border-radius: 16px;
+    min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     font-weight: 800; font-size: 13px; letter-spacing: .2px; white-space: nowrap;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 220, 160, .18);
     transition: transform .12s ease, filter .12s ease, box-shadow .12s ease, border-color .12s ease;
@@ -275,7 +283,7 @@
   .modal-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .promo-options { display: flex; gap: 8px; justify-content: center; margin: 12px 0 14px; }
   .promo-btn {
-    appearance: none; cursor: pointer; width: 66px; height: 66px; border-radius: 14px; padding: 4px;
+    appearance: none; cursor: pointer; width: 60px; height: 60px; border-radius: 18px; padding: 4px;
     background: rgba(0, 0, 0, .35); border: 1px solid rgba(232, 184, 92, .4);
     transition: transform .1s ease, border-color .1s ease;
   }
@@ -1164,7 +1172,23 @@
   }
 
   // ---------------------------------------------------------------- events
+  var touchSelectTime = 0;
+  boardEl.addEventListener('touchstart', function (event) {
+    var touch = event.changedTouches && event.changedTouches[0];
+    if (!touch) return;
+    var target = document.elementFromPoint(touch.clientX, touch.clientY);
+    var cell = target && target.closest ? target.closest('.sq') : null;
+    if (!cell) return;
+    event.preventDefault();
+    var sq = parseInt(cell.getAttribute('data-sq'), 10);
+    if (!isNaN(sq)) {
+      touchSelectTime = Date.now();
+      selectSquare(sq);
+    }
+  }, { passive: false });
+
   boardEl.addEventListener('click', function (event) {
+    if (Date.now() - touchSelectTime < 700) return;
     var cell = event.target.closest ? event.target.closest('.sq') : null;
     if (!cell) return;
     var sq = parseInt(cell.getAttribute('data-sq'), 10);

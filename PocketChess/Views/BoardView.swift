@@ -47,7 +47,7 @@ struct BoardView: View {
                 withAnimation(.linear(duration: 0.38)) { shakeProgress = 1 }
             }
             .contentShape(Rectangle())
-            .gesture(
+            .simultaneousGesture(
                 DragGesture(minimumDistance: 12, coordinateSpace: .local)
                     .onEnded { value in
                         let from = square(at: value.startLocation, cell: cell, size: size)
