@@ -1,2 +1,94 @@
-# pocket-chess
-Pocket Chess: native iOS chess with a five-level AI, offline local-network multiplayer, and a 24-card Power Chess mode.
+# Pocket Chess
+
+A complete, offline-first chess app for iPhone, written in SwiftUI with no third-party dependencies. It includes standard chess, a five-level built-in AI, pass-and-play, **Power Chess** with 24 original ability cards, and offline local-network multiplayer where a friend joins from Safari by scanning a QR code.
+
+- Standard chess with full rules: castling, en passant, promotion, check, checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material, resign, draw, timeout, undo in local play.
+- Five genuinely different AI levels: Beginner, Casual, Intermediate, Advanced and Expert (iterative deepening negamax with alpha-beta pruning, quiescence search and MVV-LVA ordering at the higher levels).
+- **Power Chess**: 24 cards in six categories (King, Rook, Queen, Bishop, Knight, Pawn). Quick Play deals one random card per category; Custom Deck lets you save six unique cards. Every card is validated by the host, resolves step by step, can be cancelled before it finishes, and has artwork and sound.
+- **Offline local multiplayer**: the host iPhone runs an HTTP + WebSocket server on your Wi-Fi or Personal Hotspot. The opponent opens a QR link in Safari; nothing is installed on their device, and no internet connection is used.
+- Original artwork and audio: two piece themes, four wooden board themes, 24 card images cropped from the supplied reference sheet, an app icon, a menu illustration, 15 synthesized sound effects and an ambient music loop.
+- Settings for board theme, piece theme, sound, music, volume, haptics, legal-move indicators, coordinates, player name and host port.
+
+## Requirements
+
+- Xcode 16 or newer (the project uses Xcode 16 folder-synchronized groups)
+- iOS 17.0 or newer on the device
+- No packages, accounts, API keys or internet access are required to build or play
+
+## Build and test
+
+```bash
+xcodebuild test -project PocketChess.xcodeproj -scheme PocketChess \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' CODE_SIGNING_ALLOWED=NO
+
+xcodebuild build -project PocketChess.xcodeproj -scheme PocketChess \
+  -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+```
+
+The same steps run in GitHub Actions (`.github/workflows/ios.yml`): verify assets, run unit tests on a simulator, run static analysis, build the device app and package an **unsigned IPA**, upload artifacts, and publish a GitHub Release.
+
+## Install the unsigned IPA
+
+The release IPA is built from the iOS device SDK but is **not signed**. iOS will not install it as downloaded. To run it on a real iPhone:
+
+1. Download `PocketChess-1.0.0-unsigned.ipa` from the GitHub Release.
+2. Sign it with your own Apple ID using a sideloading tool such as AltStore, SideStore or Sideloadly (free Apple IDs give 7-day provisioning that you refresh), or
+3. Clone this repository, open `PocketChess.xcodeproj` in Xcode, choose your team under *Signing & Capabilities* and run on your device.
+
+If repository secrets for signing are added later, the workflow builds a signed IPA too: set `SIGNING_CERTIFICATE_P12` (base64 of a `.p12` certificate), `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` (base64 of a `.mobileprovision` file) and `SIGNING_TEAM_ID`. When all four secrets exist, the optional `Signed IPA` job exports `PocketChess-1.0.0-signed.ipa` and attaches it to the release. Without secrets the workflow publishes only the unsigned IPA.
+
+## Play offline against a friend
+
+1. On the host iPhone, connect to Wi-Fi (or turn on Personal Hotspot) and choose **Host Match** or **Power Chess → Host Online Match**.
+2. The lobby shows a room code, a QR code and one or more join links. The host plays White and the guest plays Black.
+3. On the guest iPhone, scan the QR code with the Camera app and open the link in Safari (or type the link into Safari). The board appears as soon as the page connects.
+4. Keep the host app in the foreground. The screen stays awake, the board pauses if the guest leaves Safari, and the guest can return to the link to resume the same game.
+
+See [docs/NETWORKING.md](docs/NETWORKING.md) for the protocol and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
+
+## Power Chess
+
+Read [docs/POWER_CARDS.md](docs/POWER_CARDS.md) for all 24 cards with their original text and the exact rules implemented in the app. In short:
+
+- **Quick Play** deals each player six cards: one from each piece category.
+- **Custom Deck** lets you choose exactly six different cards; the opponent gets Quick Play cards.
+- Each card works once per game. On your turn you can play a card or make a normal chess move. Prompts below the board show what to tap; you can tap **Cancel** before a card finishes.
+- Walls, protection and shields last until the opponent completes their next turn. Kings can never be captured; checkmate, stalemate and king safety always apply.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `PocketChess/Engine/` | Pure Swift chess rules, position, game state and AI |
+| `PocketChess/Power/` | Card catalog, deck builder and the complete Power Chess engine |
+| `PocketChess/Networking/` | Snapshot protocol, WebSocket/HTTP codec, local host server, network address and QR helpers |
+| `PocketChess/App/` | App entry point, session controller, settings, audio and haptics |
+| `PocketChess/Views/`, `PocketChess/Theme/` | SwiftUI screens, board and design system |
+| `PocketChess/Resources/Assets.xcassets/` | App icon, cards, pieces, boards, hero image |
+| `WebAssets/` | Browser opponent (`opponent.html`), shared cards/pieces/boards/audio served by the host |
+| `PocketChessTests/` | Engine (perft), AI, Power Cards, networking, snapshot and session tests |
+| `tools/` | Deterministic asset generators, card cropper, bundle builder |
+| `docs/` | Architecture, networking, card reference, release notes |
+
+## Tests
+
+`PocketChessTests` covers:
+
+- **Rules**: perft counts for the start position (depth 4), Kiwipete, an endgame position, a promotion position and a tricky position, plus explicit tests for castling, en passant, promotion, pins, check evasion, draws, SAN and FEN round trips.
+- **AI**: all five levels return legal moves, higher levels find mates and win tactical positions, seeded play is reproducible.
+- **Power Cards**: every one of the 24 cards is exercised end to end, including multi-step targeting, capture-then-finish, cancel rollback, effect expiry, deck validation, Quick Play balance, Codable round trips and game-over handling.
+- **Networking**: WebSocket framing and masking, HTTP request parsing, static asset routing and traversal protection, snapshot contents and JSON envelopes.
+- **Session**: local standard flow with undo, local Power flow with card use and replies, room code format.
+
+## Known limitations
+
+- The release IPA is unsigned and needs sideloading or a rebuild with your own Apple team.
+- Apple does not let apps enable Personal Hotspot or read its password. Pocket Chess shows instructions and can generate a Wi-Fi QR code from credentials you type in.
+- iOS may suspend the host app in the background; keep Pocket Chess in the foreground while hosting. The screen stays awake during hosting.
+- iOS 18 and later hotspots may not route IPv4 between clients. The lobby lists IPv4 and IPv6 join links; use the IPv6 link if IPv4 does not open.
+- Online matches use 10 minutes per side with no increment, host plays White and the browser guest plays Black. There is no internet play, matchmaking or account system by design.
+- The interface is designed for iPhone in portrait.
+
+## Credits and license
+
+All chess code, Power Chess rules, UI, illustrations, piece images, board textures, card crops, sounds and music in this repository were created for Pocket Chess. The 24 card images were cropped from the reference sheet supplied with the project (`REFERENCE.jpeg`). Built only with Apple frameworks (SwiftUI, Foundation, Network, CryptoKit, AVFoundation, CoreImage, UIKit).

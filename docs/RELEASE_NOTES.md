@@ -16,18 +16,20 @@ The first release of Pocket Chess for iPhone: a complete offline chess app writt
 | Asset | Purpose |
 | --- | --- |
 | `PocketChess-1.0.0-unsigned.ipa` | Unsigned iPhone app built from the device SDK |
-| `PocketChess-1.0.0-unsigned.ipa.sha256` | SHA-256 checksum of the IPA |
+| `IPA-SHA256.txt` | SHA-256 checksum of the unsigned IPA |
+| `PocketChess-1.0.0-signed.ipa` | Optional signed app; present only when signing secrets exist |
+| `SIGNED-IPA-SHA256.txt` | Optional checksum of the signed IPA |
 | `test-summary.txt` | Unit test results from the GitHub Actions run |
 
 ## Install
 
 This release contains an **unsigned IPA**. iOS does not install it as downloaded. To run it on a real iPhone:
 
-1. Download `PocketChess-1.0.0-unsigned.ipa` and its checksum from this release.
+1. Download `PocketChess-1.0.0-unsigned.ipa` and `IPA-SHA256.txt` from this release and compare the checksum.
 2. Sign it with your own Apple ID using a sideloading tool such as AltStore, SideStore or Sideloadly. A free Apple ID gives a 7-day provisioning profile that you refresh.
 3. Or clone the repository, open `PocketChess.xcodeproj` in Xcode 16 or newer, choose your Team in *Signing & Capabilities* and run on your device.
 
-If signing secrets are added to the repository later, the workflow can also import a certificate and provisioning profile.
+If signing secrets are added to the repository later, the workflow builds a signed IPA (`PocketChess-1.0.0-signed.ipa`) as well. It uses the secrets `SIGNING_CERTIFICATE_P12`, `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` and `SIGNING_TEAM_ID`. Without secrets the release holds the unsigned IPA only.
 
 ## Verification
 
