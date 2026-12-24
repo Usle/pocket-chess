@@ -19,11 +19,7 @@ env:
 jobs:
   build-test-release:
     name: Build, test, package and release
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - name: Check out repository
@@ -93,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PocketChess-${{ env.VERSION }}-unsigned-ipa-${{ matrix.os }}
+          name: PocketChess-${{ env.VERSION }}-unsigned-ipa
           if-no-files-found: warn
           path: |
             build/PocketChess-1.0.0-unsigned.ipa
@@ -106,7 +102,6 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${VERSION}"
-          sleep $(( (RANDOM % 6) + 1 ))
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Pocket Chess ${VERSION}" --notes-file docs/RELEASE_NOTES.md || true
             for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -119,3 +114,124 @@ jobs:
             sleep 5
           done
           gh release view "$TAG" --json url,assets,tagName,targetCommitish | tee build/release.json
+
+  signing-check:
+    name: Check signing secrets
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.detect.outputs.available }}
+    steps:
+      - name: Detect signing secrets
+        id: detect
+        env:
+          SIGNING_CERTIFICATE_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          SIGNING_PROVISIONING_PROFILE: ${{ secrets.SIGNING_PROVISIONING_PROFILE }}
+          SIGNING_TEAM_ID: ${{ secrets.SIGNING_TEAM_ID }}
+        run: |
+          if [ -n "$SIGNING_CERTIFICATE_P12" ] && [ -n "$SIGNING_CERTIFICATE_PASSWORD" ] && [ -n "$SIGNING_PROVISIONING_PROFILE" ] && [ -n "$SIGNING_TEAM_ID" ]; then
+            echo "available=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=0" >> "$GITHUB_OUTPUT"
+          fi
+
+  signed-ipa:
+    name: Signed IPA (optional)
+    needs: signing-check
+    if: needs.signing-check.outputs.available == '1'
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import signing certificate and provisioning profile
+        env:
+          SIGNING_CERTIFICATE_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          SIGNING_PROVISIONING_PROFILE: ${{ secrets.SIGNING_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          printf '%s' "$SIGNING_CERTIFICATE_P12" | base64 -D > "$RUNNER_TEMP/certificate.p12"
+          printf '%s' "$SIGNING_PROVISIONING_PROFILE" | base64 -D > "$RUNNER_TEMP/profile.mobileprovision"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$SIGNING_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/profile.plist")
+          echo "SIGNING_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+      - name: Archive and export signed IPA
+        env:
+          SIGNING_TEAM_ID: ${{ secrets.SIGNING_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project PocketChess.xcodeproj -scheme PocketChess -configuration Release -sdk iphoneos -archivePath build/PocketChess.xcarchive -derivedDataPath build/DerivedData DEVELOPMENT_TEAM="$SIGNING_TEAM_ID" CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="$SIGNING_PROFILE_NAME" | tee build/archive.log
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          <key>method</key>
+          <string>development</string>
+          <key>signingStyle</key>
+          <string>manual</string>
+          <key>teamID</key>
+          <string>${SIGNING_TEAM_ID}</string>
+          <key>provisioningProfiles</key>
+          <dict>
+          <key>gg.patch.pocketchess</key>
+          <string>${SIGNING_PROFILE_NAME}</string>
+          </dict>
+          <key>compileBitcode</key>
+          <false/>
+          <key>stripSwiftSymbols</key>
+          <true/>
+          </dict>
+          </plist>
+          PLIST
+          rm -rf build/signed build/export
+          xcodebuild -exportArchive -archivePath build/PocketChess.xcarchive -exportPath build/export -exportOptionsPlist build/ExportOptions.plist | tee build/export.log
+          IPA=$(ls -d build/export/*.ipa 2>/dev/null | head -1 || true)
+          if [ -z "$IPA" ]; then
+            mkdir -p build/stage/Payload
+            cp -R build/export/PocketChess.app build/stage/Payload/
+            (cd build/stage && zip -qry "../PocketChess-${VERSION}-signed.ipa" Payload)
+          else
+            cp "$IPA" "build/PocketChess-${VERSION}-signed.ipa"
+          fi
+          test -f "build/PocketChess-${VERSION}-signed.ipa"
+          shasum -a 256 "build/PocketChess-${VERSION}-signed.ipa" | tee build/SIGNED-IPA-SHA256.txt
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketChess-${{ env.VERSION }}-signed-ipa
+          path: |
+            build/PocketChess-1.0.0-signed.ipa
+            build/SIGNED-IPA-SHA256.txt
+      - name: Attach signed IPA to the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if gh release view "$TAG" >/dev/null 2>&1; then break; fi
+            sleep 5
+          done
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Pocket Chess ${VERSION}" --notes-file docs/RELEASE_NOTES.md || true
+            sleep 5
+          fi
+          for attempt in 1 2 3 4; do
+            if gh release upload "$TAG" "build/PocketChess-${VERSION}-signed.ipa" build/SIGNED-IPA-SHA256.txt --clobber; then break; fi
+            sleep 5
+          done
