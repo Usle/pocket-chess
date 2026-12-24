@@ -1,1 +1,1 @@
-chore: update release notes, snapshot mapping and network info for final build
+test: fix Power Card and static file test expectations after first full run
