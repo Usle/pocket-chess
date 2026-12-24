@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "1.0.0"
+  VERSION: "1.1.0"
 
 jobs:
   build-test-release:
@@ -38,7 +38,7 @@ jobs:
           echo "cards=$CARDS pieces=$PIECES boards=$BOARDS audio=$AUDIO"
           test "$CARDS" -eq 24
           test "$PIECES" -ge 24
-          test "$BOARDS" -eq 4
+          test "$BOARDS" -eq 6
           test "$AUDIO" -ge 16
       - name: Select an iPhone simulator and show Xcode version
         id: simulator
@@ -92,7 +92,7 @@ jobs:
           name: PocketChess-${{ env.VERSION }}-unsigned-ipa
           if-no-files-found: warn
           path: |
-            build/PocketChess-1.0.0-unsigned.ipa
+            build/PocketChess-1.1.0-unsigned.ipa
             build/test-summary.txt
             build/IPA-SHA256.txt
       - name: Publish GitHub Release
@@ -199,13 +199,13 @@ jobs:
           PLIST
           rm -rf build/signed build/export
           xcodebuild -exportArchive -archivePath build/PocketChess.xcarchive -exportPath build/export -exportOptionsPlist build/ExportOptions.plist | tee build/export.log
-          IPA=$(ls -d build/export/*.ipa 2>/dev/null | head -1 || true)
-          if [ -z "$IPA" ]; then
+          APP=$(ls -d build/export/*.ipa 2>/dev/null | head -1 || true)
+          if [ -z "$APP" ]; then
             mkdir -p build/stage/Payload
             cp -R build/export/PocketChess.app build/stage/Payload/
             (cd build/stage && zip -qry "../PocketChess-${VERSION}-signed.ipa" Payload)
           else
-            cp "$IPA" "build/PocketChess-${VERSION}-signed.ipa"
+            cp "$APP" "build/PocketChess-${VERSION}-signed.ipa"
           fi
           test -f "build/PocketChess-${VERSION}-signed.ipa"
           shasum -a 256 "build/PocketChess-${VERSION}-signed.ipa" | tee build/SIGNED-IPA-SHA256.txt
@@ -214,7 +214,7 @@ jobs:
         with:
           name: PocketChess-${{ env.VERSION }}-signed-ipa
           path: |
-            build/PocketChess-1.0.0-signed.ipa
+            build/PocketChess-1.1.0-signed.ipa
             build/SIGNED-IPA-SHA256.txt
       - name: Attach signed IPA to the release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

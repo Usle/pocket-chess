@@ -1,0 +1,1 @@
+feat: Pocket Chess 1.1.0 - board VFX, hint, flip, richer art and sound
