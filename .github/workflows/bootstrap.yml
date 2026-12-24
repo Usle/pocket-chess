@@ -1,0 +1,45 @@
+name: Bootstrap source sync
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pull verified source bundle, commit it, and start iOS CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f .ci/sync-needed ]; then
+            echo "Nothing to sync."
+            exit 0
+          fi
+          URL="$(tr -d '\r\n' < .ci/source-url)"
+          curl -fsSL --retry 5 --retry-delay 3 "$URL" -o "$RUNNER_TEMP/source.zip"
+          (cd "$RUNNER_TEMP" && echo "$(tr -d '\r\n' < "$GITHUB_WORKSPACE/.ci/source-sha256")  source.zip" | sha256sum -c -)
+          unzip -q -o "$RUNNER_TEMP/source.zip" -d .
+          rm -f .ci/sync-needed
+          git config user.name "Pocket Chess CI"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Bundle produced no changes."
+          else
+            MSG="$(tr -d '\r' < .ci/commit-message.txt | head -1)"
+            if [ -z "$MSG" ]; then MSG="chore: sync Pocket Chess source"; fi
+            git commit -m "$MSG"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          gh workflow run ios.yml --ref "${GITHUB_REF_NAME}"
+          echo "Started iOS CI and Release workflow."
