@@ -83,7 +83,7 @@ final class HTTPAndStaticServerTests: XCTestCase {
 
     func testStaticRoutesAndPathTraversalProtection() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pc-web-\(UUID().uuidString)", isDirectory: true)
-        let audio = root.appendingPathComponent("assets/audio", isDirectory: true)
+        let audio = root.appendingPathComponent("audio", isDirectory: true)
         try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try Data("<html>guest page</html>".utf8).write(to: root.appendingPathComponent("opponent.html"))
@@ -352,9 +352,9 @@ final class GameSessionTests: XCTestCase {
         session.tapSquare(sq(4, 0))
         XCTAssertEqual(session.powerGame?.pending?.step, 1)
         XCTAssertNotNil(session.statusMessage)
-        session.tapSquare(sq(7, 7)) // h8
+        session.tapSquare(sq(7, 5)) // h6 is empty and in the valid list
         XCTAssertNil(session.powerGame?.pending)
-        XCTAssertEqual(session.powerGame?.board[sq(7, 7)]?.code, "wR")
+        XCTAssertEqual(session.powerGame?.board[sq(7, 5)]?.code, "wR")
         XCTAssertEqual(session.activeSide, .black)
         XCTAssertEqual(session.powerGame?.hands.white.first?.used, true)
     }

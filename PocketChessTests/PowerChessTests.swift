@@ -163,14 +163,15 @@ final class PowerChessCardTests: XCTestCase {
         try game.inputChoice("pawn")
         let placements = try XCTUnwrap(game.pending)
         XCTAssertEqual(placements.step, 1)
-        XCTAssertTrue(placements.validSquares.contains(sq(3, 1))) // d2
+        XCTAssertTrue(placements.validSquares.contains(sq(0, 2))) // a3
+        XCTAssertFalse(placements.validSquares.contains(sq(3, 1))) // d2 still holds White's own pawn
         XCTAssertFalse(placements.validSquares.contains(sq(3, 5))) // d6 is not on White's half
         assertRuleError(.invalidTarget("d6 is not a valid target for Emergency Call.")) {
             try game.inputSquare(sq(3, 5))
         }
-        try game.inputSquare(sq(3, 1))
-        XCTAssertEqual(game.board[sq(3, 1)]?.kind, .pawn)
-        XCTAssertEqual(game.board[sq(3, 1)]?.color, .white)
+        try game.inputSquare(sq(0, 2))
+        XCTAssertEqual(game.board[sq(0, 2)]?.kind, .pawn)
+        XCTAssertEqual(game.board[sq(0, 2)]?.color, .white)
         XCTAssertTrue(game.capturedByBlack.isEmpty)
         XCTAssertNil(game.pending)
         XCTAssertEqual(game.sideToMove, .black)
@@ -186,7 +187,7 @@ final class PowerChessCardTests: XCTestCase {
         try game.inputSquare(sq(6, 0))
         let step = try XCTUnwrap(game.pending)
         XCTAssertEqual(step.step, 1)
-        XCTAssertEqual(step.validSquares, [sq(4, 1)]) // Ne2 blocks the check
+        XCTAssertEqual(step.validSquares, [sq(4, 1), sq(4, 2), sq(4, 3), sq(4, 4), sq(4, 5), sq(4, 6)]) // the e-file between king and rook
         try game.inputSquare(sq(4, 1))
         XCTAssertEqual(game.board[sq(4, 1)]?.kind, .knight)
         XCTAssertNil(game.board[sq(6, 0)])
@@ -249,6 +250,7 @@ final class PowerChessCardTests: XCTestCase {
         _ = try game.makeMove(from: sq(4, 0), to: sq(4, 1))
         XCTAssertTrue(game.walls.isEmpty)
         XCTAssertEqual(game.sideToMove, .black)
+        _ = try game.makeMove(from: sq(4, 7), to: sq(4, 6)) // black king moves; White is to move again
         let openRookMoves = game.legalMoves.filter { $0.from == sq(0, 0) }.map(\.to)
         XCTAssertTrue(openRookMoves.contains(sq(0, 3)))
     }
@@ -493,7 +495,7 @@ final class PowerChessCardTests: XCTestCase {
     // MARK: Knight cards
 
     func testKnightJumpMovesWithinThreeSpacesAndCaptures() throws {
-        var game = newGame("4k3/8/8/8/8/8/2p5/1N2K3 w - - 0 1", white: ["knight_knight_jump"])
+        var game = newGame("4k3/8/8/8/8/2p5/8/1N2K3 w - - 0 1", white: ["knight_knight_jump"])
         try game.beginCard("knight_knight_jump")
         XCTAssertEqual(try XCTUnwrap(game.pending).validSquares, [sq(1, 0)])
         try game.inputSquare(sq(1, 0))
@@ -736,7 +738,7 @@ final class PowerChessCardTests: XCTestCase {
         try game.inputSquare(sq(5, 2))
         try game.inputSquare(sq(4, 4)) // captures e5 and waits for the second target
         XCTAssertNotNil(game.pending)
-        XCTAssertNil(game.board[sq(4, 4)])
+        XCTAssertEqual(game.board[sq(4, 4)]?.code, "wN") // the knight captured on e5 and waits there
         XCTAssertEqual(game.capturedByWhite.count, 1)
         try game.cancelCard()
         XCTAssertNil(game.pending)
