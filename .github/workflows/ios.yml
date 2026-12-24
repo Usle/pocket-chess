@@ -1,0 +1,109 @@
+name: iOS CI and Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: "1.0.0"
+
+jobs:
+  build-test-release:
+    name: Build, test, package and release
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source and asset tree
+        run: |
+          set -euo pipefail
+          test -f REFERENCE.jpeg
+          test -f PocketChess.xcodeproj/project.pbxproj
+          CARDS=$(find PocketChess/Resources/Assets.xcassets/Cards -name 'card_*.png' | wc -l | tr -d ' ')
+          PIECES=$(find PocketChess/Resources/Assets.xcassets/Pieces -name 'piece_*.png' | wc -l | tr -d ' ')
+          BOARDS=$(find PocketChess/Resources/Assets.xcassets -maxdepth 1 -name 'board_*.imageset' | wc -l | tr -d ' ')
+          AUDIO=$(find WebAssets/audio -name '*.wav' | wc -l | tr -d ' ')
+          echo "cards=$CARDS pieces=$PIECES boards=$BOARDS audio=$AUDIO"
+          test "$CARDS" -eq 24
+          test "$PIECES" -ge 24
+          test "$BOARDS" -eq 4
+          test "$AUDIO" -ge 16
+      - name: Select an iPhone simulator and show Xcode version
+        id: simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          UDID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone 16( Pro)? \(| grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
+          test -n "$UDID"
+          echo "Using simulator $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test -project PocketChess.xcodeproj -scheme PocketChess -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" -derivedDataPath build/DerivedData -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO | tee build/test.log
+      - name: Static analysis
+        run: |
+          set -o pipefail
+          xcodebuild analyze -project PocketChess.xcodeproj -scheme PocketChess -configuration Debug -destination "generic/platform=iOS Simulator" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO | tee build/analyze.log
+      - name: Build device app and package unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild build -project PocketChess.xcodeproj -scheme PocketChess -sdk iphoneos -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build/device-build.log
+          APP="build/DerivedData/Build/Products/Release-iphoneos/PocketChess.app"
+          test -d "$APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry "PocketChess-${VERSION}-unsigned.ipa" Payload)
+          unzip -l "build/PocketChess-${VERSION}-unsigned.ipa" | head -24
+          shasum -a 256 "build/PocketChess-${VERSION}-unsigned.ipa" | tee build/IPA-SHA256.txt
+      - name: Write test summary
+        if: always()
+        run: |
+          mkdir -p build
+          {
+            echo "Pocket Chess ${VERSION} - automated test summary"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            if [ -f build/test.log ]; then
+              grep -E "Test Suite|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|error:|failed" build/test.log | tail -160 || true
+            else
+              echo "Unit tests did not start."
+            fi
+          } > build/test-summary.txt
+          cat build/test-summary.txt
+      - name: Upload unsigned IPA and test summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketChess-${{ env.VERSION }}-unsigned-ipa
+          if-no-files-found: warn
+          path: |
+            build/PocketChess-1.0.0-unsigned.ipa
+            build/test-summary.txt
+            build/IPA-SHA256.txt
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Pocket Chess ${VERSION}" --notes-file docs/RELEASE_NOTES.md
+          fi
+          gh release upload "$TAG" "build/PocketChess-${VERSION}-unsigned.ipa" build/test-summary.txt build/IPA-SHA256.txt --clobber
+          gh release view "$TAG" --json url,assets,tagName,targetCommitish | tee build/release.json
