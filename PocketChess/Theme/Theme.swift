@@ -17,6 +17,7 @@ enum Theme {
     static let lastMove = Color(red: 0.95, green: 0.78, blue: 0.35)
     static let target = Color(red: 0.36, green: 0.86, blue: 0.96)
     static let protect = Color(red: 0.47, green: 0.74, blue: 1.0)
+    static let hint = Color(red: 0.42, green: 0.80, blue: 1.0)
 }
 
 struct WalnutBackground: View {

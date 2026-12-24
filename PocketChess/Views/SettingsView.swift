@@ -89,6 +89,10 @@ struct SettingsView: View {
                                 settingLabel("Animate pieces", icon: "sparkles")
                             }
                             .tint(Theme.gold)
+                            Toggle(isOn: $settings.visualEffects) {
+                                settingLabel("Visual effects and screen shake", icon: "wand.and.stars")
+                            }
+                            .tint(Theme.gold)
                             HStack(spacing: 10) {
                                 settingLabel("Display name", icon: "person.fill")
                                 TextField("You", text: $settings.playerName)
@@ -139,7 +143,7 @@ struct SettingsView: View {
                     Panel {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(text: "About Pocket Chess")
-                            aboutRow("Version", "1.0.0 (1)")
+                            aboutRow("Version", "1.1.0 (2)")
                             aboutRow("Chess engine", "Original Swift engine, verified with perft")
                             aboutRow("Power Cards", "24 cards from the supplied reference sheet")
                             aboutRow("Art and audio", "Original generated assets")

@@ -177,15 +177,27 @@ struct GameView: View {
 
     // MARK: - Event ticker (standard games)
 
+    private var hintText: String? {
+        if session.hintThinking { return "Finding a hint…" }
+        if let label = session.hintLabel { return "Hint: \(label)" }
+        return nil
+    }
+
     @ViewBuilder
     private var infoArea: some View {
         if !session.isPower {
             let log = session.moveLog
+            let hint = hintText
             HStack(spacing: 6) {
-                Image(systemName: "list.number")
+                Image(systemName: hint == nil ? "list.number" : "lightbulb.fill")
                     .font(.caption2)
-                    .foregroundStyle(Theme.gold)
-                if log.isEmpty {
+                    .foregroundStyle(hint == nil ? Theme.gold : Theme.hint)
+                if let hint {
+                    Text(hint)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.hint)
+                        .lineLimit(1)
+                } else if log.isEmpty {
                     Text("Tap a piece to see its legal moves, then tap a highlighted square.")
                         .font(.caption)
                         .foregroundStyle(Theme.muted)
@@ -207,26 +219,37 @@ struct GameView: View {
     // MARK: - Controls
 
     private var controls: some View {
-        HStack(spacing: 8) {
-            if session.canUndo {
-                controlButton("Undo", icon: "arrow.uturn.backward") {
-                    session.undo()
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if session.canUndo {
+                    controlButton("Undo", icon: "arrow.uturn.backward") {
+                        session.undo()
+                    }
+                }
+                if session.canHint {
+                    controlButton(session.hintThinking ? "Hint…" : "Hint", icon: "lightbulb.fill", tint: Theme.hint) {
+                        session.requestHint()
+                    }
+                }
+                if session.activeStatus != nil {
+                    controlButton("Flip", icon: "arrow.up.arrow.down") {
+                        session.toggleBoardOrientation()
+                    }
+                }
+                if let status = session.activeStatus, !status.isOver {
+                    drawControls
+                    controlButton("Resign", icon: "flag.fill") {
+                        showResignConfirm = true
+                    }
+                }
+                if session.isOnline && !session.guestConnected {
+                    Text("Opponent offline — clocks paused")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.gold)
                 }
             }
-            if let status = session.activeStatus, !status.isOver {
-                drawControls
-                controlButton("Resign", icon: "flag.fill") {
-                    showResignConfirm = true
-                }
-            }
-            if session.isOnline && !session.guestConnected {
-                Text("Opponent offline — clocks paused")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.gold)
-            }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 12)
         .frame(minHeight: 34)
     }
 
@@ -514,7 +537,7 @@ struct PowerHandView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 2)
                 }
-                .frame(height: 82)
+                .frame(height: 98)
             }
             .padding(.vertical, 4)
             .background(
@@ -605,30 +628,40 @@ struct PowerHandView: View {
             session.beginCard(card.id)
             Haptics.impact(.medium)
         } label: {
-            Image(card.assetName)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 54, height: 74)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(isPendingCard ? Theme.gold : Color.white.opacity(0.12), lineWidth: isPendingCard ? 2.5 : 1)
-                )
-                .overlay(alignment: .bottom) {
-                    if used {
-                        Text("USED")
-                            .font(.system(size: 8, weight: .black))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.black.opacity(0.78)))
-                            .padding(.bottom, 3)
+            VStack(spacing: 3) {
+                Image(card.assetName)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 54, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(isPendingCard ? Theme.gold : Color.white.opacity(0.12), lineWidth: isPendingCard ? 2.5 : 1)
+                    )
+                    .overlay(alignment: .bottom) {
+                        if used {
+                            Text("USED")
+                                .font(.system(size: 8, weight: .black))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.black.opacity(0.78)))
+                                .padding(.bottom, 3)
+                        }
                     }
-                }
-                .opacity(used ? 0.38 : (enabled ? 1 : 0.62))
-                .saturation(used ? 0 : 1)
-                .scaleEffect(isPendingCard ? 1.05 : 1)
+                    .shadow(color: isPendingCard ? Theme.gold.opacity(0.7) : .clear, radius: 6)
+                Text(card.name)
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(isPendingCard ? Theme.gold : Theme.cream.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .frame(width: 60)
+            }
+            .opacity(used ? 0.38 : (enabled ? 1 : 0.62))
+            .saturation(used ? 0 : 1)
+            .scaleEffect(isPendingCard ? 1.05 : 1)
+            .animation(.easeOut(duration: 0.16), value: isPendingCard)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -640,16 +673,20 @@ struct PowerHandView: View {
 struct GameOverOverlay: View {
     @EnvironmentObject var session: GameSession
     let status: GameStatus
+    @State private var celebrate = false
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.72)
                 .ignoresSafeArea()
+            GameOverConfetti(active: status.winner != nil)
             VStack(spacing: 12) {
                 Image(systemName: iconName)
                     .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(Theme.gold)
                     .shadow(color: Theme.gold.opacity(0.5), radius: 8)
+                    .scaleEffect(celebrate ? 1.0 : 0.5)
+                    .opacity(celebrate ? 1 : 0)
                 Text(headline)
                     .font(.system(.title, design: .rounded).weight(.black))
                     .foregroundStyle(Theme.cream)
@@ -684,6 +721,11 @@ struct GameOverOverlay: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.gold.opacity(0.55), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
             .padding(22)
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.58)) {
+                celebrate = true
+            }
         }
     }
 

@@ -5,6 +5,8 @@ import SwiftUI
 struct BoardView: View {
     @EnvironmentObject var session: GameSession
     @EnvironmentObject var settings: AppSettings
+    @State private var shakeProgress: CGFloat = 0
+    @State private var shakeAmount: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -25,6 +27,10 @@ struct BoardView: View {
                     }
                 }
                 .frame(width: size, height: size)
+                if settings.visualEffects, let effect = session.effect {
+                    BoardEffectOverlay(effect: effect, size: size, orientation: session.boardOrientation)
+                        .id(effect.id)
+                }
             }
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -33,6 +39,13 @@ struct BoardView: View {
                     .stroke(Theme.gold.opacity(0.55), lineWidth: 1.5)
             )
             .shadow(color: .black.opacity(0.5), radius: 10, y: 5)
+            .modifier(ShakeEffect(amount: shakeAmount, animatableData: shakeProgress))
+            .onChange(of: session.effect?.id) { _, _ in
+                guard let effect = session.effect, settings.visualEffects, effect.kind.shake > 0 else { return }
+                shakeAmount = effect.kind.shake
+                shakeProgress = 0
+                withAnimation(.linear(duration: 0.38)) { shakeProgress = 1 }
+            }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 12, coordinateSpace: .local)
@@ -77,14 +90,22 @@ private struct SquareCell: View {
                 Rectangle().fill(Theme.lastMove.opacity(0.30))
             }
             if isSelected {
-                Rectangle().fill(Theme.select.opacity(0.52))
+                Rectangle().fill(Theme.select.opacity(0.50))
+                RoundedRectangle(cornerRadius: size * 0.12, style: .continuous)
+                    .stroke(Theme.select, lineWidth: max(2, size * 0.06))
+                    .padding(size * 0.04)
             }
             if isChecked {
-                Circle()
-                    .fill(RadialGradient(colors: [Color.red.opacity(0.9), Color.red.opacity(0.0)], center: .center, startRadius: 1, endRadius: size * 0.62))
+                CheckGlow(size: size)
             }
             if isPendingChosen {
                 Rectangle().fill(Theme.gold.opacity(0.22))
+            }
+            if isHintSquare {
+                RoundedRectangle(cornerRadius: size * 0.14, style: .continuous)
+                    .stroke(Theme.hint, style: StrokeStyle(lineWidth: max(2.5, size * 0.07), dash: [size * 0.16, size * 0.10]))
+                    .padding(size * 0.06)
+                    .allowsHitTesting(false)
             }
             if let legal = legalMove, settings.showLegalMoves {
                 if isCaptureTarget {
@@ -200,6 +221,11 @@ private struct SquareCell: View {
         session.selectedSquare == square
     }
 
+    private var isHintSquare: Bool {
+        guard let hint = session.hintMove else { return false }
+        return hint.from == square || hint.to == square
+    }
+
     private var legalMove: Move? {
         guard session.selectedSquare != nil else { return nil }
         return session.legalTargets.first(where: { $0.to == square })
@@ -245,5 +271,24 @@ private struct SquareCell: View {
     private var isProtected: Bool {
         guard let piece = pieceAt, let game = session.powerGame else { return false }
         return game.effectiveProtectedPieceIDs(for: piece.color).contains(piece.id)
+    }
+}
+
+/// Pulsing red glow behind a king that is in check.
+private struct CheckGlow: View {
+    let size: CGFloat
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(RadialGradient(colors: [Color.red.opacity(0.95), Color.red.opacity(0.0)], center: .center, startRadius: 1, endRadius: size * 0.66))
+            .scaleEffect(pulse ? 1.10 : 0.92)
+            .opacity(pulse ? 1.0 : 0.72)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            }
+            .allowsHitTesting(false)
     }
 }

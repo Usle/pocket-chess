@@ -2,12 +2,14 @@
 
 A complete, offline-first chess app for iPhone, written in SwiftUI with no third-party dependencies. It includes standard chess, a five-level built-in AI, pass-and-play, **Power Chess** with 24 original ability cards, and offline local-network multiplayer where a friend joins from Safari by scanning a QR code.
 
-- Standard chess with full rules: castling, en passant, promotion, check, checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material, resign, draw, timeout, undo in local play.
+- Standard chess with full rules: castling, en passant, promotion, check, checkmate, stalemate, threefold repetition, fifty-move rule, insufficient material, resign, draw, timeout, undo in local play and against the AI, plus a Hint button that draws the engine's suggestion for the side to play.
 - Five genuinely different AI levels: Beginner, Casual, Intermediate, Advanced and Expert (iterative deepening negamax with alpha-beta pruning, quiescence search and MVV-LVA ordering at the higher levels).
 - **Power Chess**: 24 cards in six categories (King, Rook, Queen, Bishop, Knight, Pawn). Quick Play deals one random card per category; Custom Deck lets you save six unique cards. Every card is validated by the host, resolves step by step, can be cancelled before it finishes, and has artwork and sound.
 - **Offline local multiplayer**: the host iPhone runs an HTTP + WebSocket server on your Wi-Fi or Personal Hotspot. The opponent opens a QR link in Safari; nothing is installed on their device, and no internet connection is used.
-- Original artwork and audio: two piece themes, four wooden board themes, 24 card images cropped from the supplied reference sheet, an app icon, a menu illustration, 15 synthesized sound effects and an ambient music loop.
-- Settings for board theme, piece theme, sound, music, volume, haptics, legal-move indicators, coordinates, player name and host port.
+- **Board effects**: layered SwiftUI effects for every move, capture, castle, promotion, check and Power Card — expanding rings, sparks, light streaks, shield hexagons, hit flashes, a pulsing check glow, confetti for wins and a damped screen shake. A floating label shows the notation or card name. The Safari guest page plays matching shake, flash and banner effects.
+- Original artwork and audio: two piece themes, six board themes (four hardwood, two marble: Obsidian and Jade), a carved stone wall block, 24 card images cropped from the supplied reference sheet, an app icon, a menu illustration, 15 synthesized sound effects and a seamless ambient music loop.
+- **Play aids**: a Flip button rotates the board view in every mode, the Hint button queries the engine in local and AI standard games, and each Power Card shows its name under the art in the hand.
+- Settings for board theme, piece theme, sound, music, volume, haptics, legal-move indicators, coordinates, piece animation, visual effects and screen shake, player name and host port.
 
 ## Requirements
 
@@ -31,11 +33,11 @@ The same steps run in GitHub Actions (`.github/workflows/ios.yml`): verify asset
 
 The release IPA is built from the iOS device SDK but is **not signed**. iOS will not install it as downloaded. To run it on a real iPhone:
 
-1. Download `PocketChess-1.0.0-unsigned.ipa` from the GitHub Release.
+1. Download `PocketChess-1.1.0-unsigned.ipa` from the GitHub Release.
 2. Sign it with your own Apple ID using a sideloading tool such as AltStore, SideStore or Sideloadly (free Apple IDs give 7-day provisioning that you refresh), or
 3. Clone this repository, open `PocketChess.xcodeproj` in Xcode, choose your team under *Signing & Capabilities* and run on your device.
 
-If repository secrets for signing are added later, the workflow builds a signed IPA too: set `SIGNING_CERTIFICATE_P12` (base64 of a `.p12` certificate), `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` (base64 of a `.mobileprovision` file) and `SIGNING_TEAM_ID`. When all four secrets exist, the optional `Signed IPA` job exports `PocketChess-1.0.0-signed.ipa` and attaches it to the release. Without secrets the workflow publishes only the unsigned IPA.
+If repository secrets for signing are added later, the workflow builds a signed IPA too: set `SIGNING_CERTIFICATE_P12` (base64 of a `.p12` certificate), `SIGNING_CERTIFICATE_PASSWORD`, `SIGNING_PROVISIONING_PROFILE` (base64 of a `.mobileprovision` file) and `SIGNING_TEAM_ID`. When all four secrets exist, the optional `Signed IPA` job exports `PocketChess-1.1.0-signed.ipa` and attaches it to the release. Without secrets the workflow publishes only the unsigned IPA.
 
 ## Play offline against a friend
 
@@ -63,7 +65,7 @@ Read [docs/POWER_CARDS.md](docs/POWER_CARDS.md) for all 24 cards with their orig
 | `PocketChess/Power/` | Card catalog, deck builder and the complete Power Chess engine |
 | `PocketChess/Networking/` | Snapshot protocol, WebSocket/HTTP codec, local host server, network address and QR helpers |
 | `PocketChess/App/` | App entry point, session controller, settings, audio and haptics |
-| `PocketChess/Views/`, `PocketChess/Theme/` | SwiftUI screens, board and design system |
+| `PocketChess/Views/`, `PocketChess/Theme/` | SwiftUI screens, board, effects overlay (particles, rings, confetti, shake) and design system |
 | `PocketChess/Resources/Assets.xcassets/` | App icon, cards, pieces, boards, hero image |
 | `WebAssets/` | Browser opponent (`opponent.html`), shared cards/pieces/boards/audio served by the host |
 | `PocketChessTests/` | Engine (perft), AI, Power Cards, networking, snapshot and session tests |
@@ -78,7 +80,7 @@ Read [docs/POWER_CARDS.md](docs/POWER_CARDS.md) for all 24 cards with their orig
 - **AI**: all five levels return legal moves, higher levels find mates and win tactical positions, seeded play is reproducible.
 - **Power Cards**: every one of the 24 cards is exercised end to end, including multi-step targeting, capture-then-finish, cancel rollback, effect expiry, deck validation, Quick Play balance, Codable round trips and game-over handling.
 - **Networking**: WebSocket framing and masking, HTTP request parsing, static asset routing and traversal protection, snapshot contents and JSON envelopes.
-- **Session**: local standard flow with undo, local Power flow with card use and replies, room code format.
+- **Session**: local standard flow with undo, Hint and Flip, local Power flow with card use and replies, visual effect mapping for moves, captures, checkmate and Power Cards, the visual effects setting, room code format.
 
 ## Known limitations
 

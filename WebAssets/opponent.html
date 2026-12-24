@@ -101,6 +101,7 @@
   .clock.active.low { color: #8f1d12; }
 
   .board-frame {
+    position: relative;
     padding: clamp(6px, 1.7vw, 12px);
     border-radius: 18px;
     background: linear-gradient(145deg, #5d3c23, #2a190f 46%, #4b301c);
@@ -124,7 +125,10 @@
   .sq.origin > .tint { box-shadow: inset 0 0 0 3px var(--violet); background: rgba(192, 132, 252, .2); }
   .sq.sel > .tint { background: rgba(255, 205, 96, .44); box-shadow: inset 0 0 0 3px #ffd36b; }
   .sq.pend > .tint { background: rgba(103, 232, 249, .27); box-shadow: inset 0 0 0 3px var(--cyan), inset 0 0 16px rgba(103, 232, 249, .55); animation: pulse 1.25s ease-in-out infinite; }
-  .sq.check > .tint { background: radial-gradient(circle at 50% 50%, rgba(224, 60, 50, .92), rgba(224, 60, 50, .22) 62%, transparent 78%); }
+  .sq.check > .tint { background: radial-gradient(circle at 50% 50%, rgba(224, 60, 50, .92), rgba(224, 60, 50, .22) 62%, transparent 78%); animation: checkPulse .72s ease-in-out infinite; }
+  .sq .tint.fx-hit { animation: fx-hit .55s ease-out; }
+  @keyframes checkPulse { 0%, 100% { opacity: .72; } 50% { opacity: 1; } }
+  @keyframes fx-hit { 0% { box-shadow: inset 0 0 0 4px rgba(255, 236, 180, .95), inset 0 0 26px rgba(255, 196, 84, .95); } 100% { box-shadow: inset 0 0 0 0 rgba(255, 236, 180, 0), inset 0 0 0 rgba(255, 196, 84, 0); } }
   .piece {
     position: relative; z-index: 1; width: 86%; height: 86%; object-fit: contain;
     pointer-events: none; user-select: none; -webkit-user-drag: none;
@@ -277,6 +281,31 @@
   @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
+  /* Board effects: shake, flash and floating notation banner */
+  @keyframes fx-shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-6px); } 30% { transform: translateX(5px); } 45% { transform: translateX(-4px); } 60% { transform: translateX(3px); } 75% { transform: translateX(-2px); } }
+  .board.fx-shake { animation: fx-shake .40s ease-out; }
+  .board.fx-heavy { animation: fx-shake .58s ease-out; }
+  .board::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 4; border-radius: 10px;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 216, 140, .55), rgba(255, 138, 56, .20) 55%, transparent 82%);
+  }
+  .board.fx-flash::after { animation: fx-flash .6s ease-out; }
+  @keyframes fx-flash { 0% { opacity: 0; } 16% { opacity: 1; } 100% { opacity: 0; } }
+  .fx-banner {
+    position: absolute; left: 50%; top: 8%; transform: translateX(-50%); z-index: 6; pointer-events: none;
+    padding: 5px 15px; border-radius: 999px; background: rgba(18, 11, 7, .88);
+    border: 1px solid rgba(232, 184, 92, .88); color: var(--cream); font-weight: 900; font-size: 15px;
+    letter-spacing: .3px; white-space: nowrap; box-shadow: 0 0 18px rgba(232, 184, 92, .48);
+    animation: fx-banner 1.18s ease-out forwards;
+  }
+  .fx-banner.red { border-color: rgba(248, 113, 113, .92); box-shadow: 0 0 18px rgba(248, 113, 113, .55); }
+  .fx-banner.blue { border-color: rgba(103, 232, 249, .92); box-shadow: 0 0 18px rgba(103, 232, 249, .5); }
+  @keyframes fx-banner {
+    0% { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.82); }
+    14% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.05); }
+    70% { opacity: 1; transform: translateX(-50%) translateY(-6px) scale(1); }
+    100% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(.96); }
+  }
   @media (min-width: 600px) {
     #app { padding-top: 18px; }
     .card-btn img { width: 76px; }
@@ -373,7 +402,7 @@
 
 (function () {
   // ---------------------------------------------------------------- constants
-  var BOARD_THEMES = ['walnut', 'green', 'slate', 'burgundy'];
+  var BOARD_THEMES = ['walnut', 'green', 'slate', 'burgundy', 'obsidian', 'jade'];
   var KINDS = ['queen', 'rook', 'bishop', 'knight'];
   var KIND_NAMES = { queen: 'Queen', rook: 'Rook', bishop: 'Bishop', knight: 'Knight' };
   var PIECE_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
@@ -507,6 +536,84 @@
     if (notation.indexOf('O-O') === 0) { playSound('castle'); return; }
     if (notation.indexOf('=') >= 0) { playSound('promotion'); return; }
     playSound('move');
+  }
+
+  function newestEvent(previous, current) {
+    if (!previous || previous.gameNumber !== current.gameNumber) return null;
+    var oldEvents = previous.events || [];
+    var newEvents = current.events || [];
+    if (newEvents.length <= oldEvents.length) return null;
+    return newEvents[newEvents.length - 1];
+  }
+
+  function triggerBoardFx(last) {
+    if (!last) return;
+    var kind = 'move';
+    var notation = String(last.notation || '');
+    if (last.isCard) {
+      kind = 'card';
+      var cid = String(last.cardID || '');
+      if (cid === 'rook_cannon' || cid === 'queen_sniper' || cid === 'bishop_long_shot' ||
+          cid === 'bishop_diagonal_barrage' || cid === 'queen_royal_dominance' || cid === 'knight_fork') {
+        kind = 'blast';
+      } else if (cid === 'rook_castle_wall') {
+        kind = 'wall';
+      } else if (cid === 'king_royal_shield' || cid === 'bishop_color_control' || cid === 'knight_swap') {
+        kind = 'shield';
+      } else if (cid === 'rook_teleport' || cid === 'bishop_portal' || cid === 'king_royal_retreat' ||
+                 cid === 'knight_knight_jump' || cid === 'knight_double_jump' || cid === 'pawn_pawn_rush' ||
+                 cid === 'queen_queens_gambit' || cid === 'queen_chaos_move') {
+        kind = 'teleport';
+      }
+    } else if (last.isCheckmate) {
+      kind = 'victory';
+    } else if (last.isCheck) {
+      kind = 'check';
+    } else if (notation.indexOf('O-O') === 0) {
+      kind = 'castle';
+    } else if (notation.indexOf('=') >= 0) {
+      kind = 'promotion';
+    } else if (notation.indexOf('x') >= 0 || notation.indexOf('captured') >= 0) {
+      kind = 'capture';
+    }
+
+    // Square hit glints
+    (last.squares || []).forEach(function (sq) {
+      var cell = boardEl.querySelector('.sq[data-sq="' + sq + '"]');
+      if (!cell) return;
+      var tint = cell.querySelector('.tint');
+      if (!tint) return;
+      tint.classList.remove('fx-hit');
+      void tint.offsetWidth;
+      tint.classList.add('fx-hit');
+    });
+
+    // Screen shake and warm flash for heavy effects
+    var heavy = kind === 'capture' || kind === 'blast' || kind === 'victory';
+    if (heavy || kind === 'check' || kind === 'promotion') {
+      boardEl.classList.remove('fx-shake', 'fx-heavy', 'fx-flash');
+      void boardEl.offsetWidth;
+      boardEl.classList.add(heavy ? 'fx-heavy' : 'fx-shake');
+      if (kind === 'blast' || kind === 'victory' || kind === 'check') boardEl.classList.add('fx-flash');
+      setTimeout(function () {
+        boardEl.classList.remove('fx-shake', 'fx-heavy', 'fx-flash');
+      }, 640);
+    }
+
+    // Floating notation / card name banner over the board frame
+    var label = last.isCard ? String(last.title || 'Power Card') : notation;
+    if (last.isCheckmate) label = 'Checkmate';
+    if (!label) return;
+    var frame = boardEl.parentNode;
+    if (!frame) return;
+    var banner = document.createElement('div');
+    banner.className = 'fx-banner' + ((kind === 'check' || kind === 'blast' || kind === 'capture') ? ' red' : '') +
+      ((kind === 'teleport' || kind === 'shield' || kind === 'wall') ? ' blue' : '');
+    banner.textContent = label;
+    frame.appendChild(banner);
+    setTimeout(function () {
+      if (banner.parentNode) banner.parentNode.removeChild(banner);
+    }, 1250);
   }
 
   function playGameOverSound(previous, current) {
@@ -646,6 +753,7 @@
     }
 
     renderAll();
+    triggerBoardFx(newestEvent(previous, snap));
     playSnapshotSounds(previous, snap);
     playGameOverSound(previous, snap);
   }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum BoardTheme: String, CaseIterable, Identifiable, Codable {
-    case walnut, green, slate, burgundy
+    case walnut, green, slate, burgundy, obsidian, jade
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -30,6 +30,7 @@ final class AppSettings: ObservableObject {
         static let showLegalMoves = "pc.showLegalMoves"
         static let showCoordinates = "pc.showCoordinates"
         static let animatePieces = "pc.animatePieces"
+        static let visualEffects = "pc.visualEffects"
         static let playerName = "pc.playerName"
         static let hostPort = "pc.hostPort"
         static let customDeck = "pc.customDeck"
@@ -68,6 +69,9 @@ final class AppSettings: ObservableObject {
     @Published var animatePieces: Bool {
         didSet { defaults.set(animatePieces, forKey: Keys.animatePieces) }
     }
+    @Published var visualEffects: Bool {
+        didSet { defaults.set(visualEffects, forKey: Keys.visualEffects) }
+    }
     @Published var playerName: String {
         didSet { defaults.set(playerName, forKey: Keys.playerName) }
     }
@@ -97,6 +101,7 @@ final class AppSettings: ObservableObject {
         showLegalMoves = defaults.object(forKey: Keys.showLegalMoves) as? Bool ?? true
         showCoordinates = defaults.object(forKey: Keys.showCoordinates) as? Bool ?? true
         animatePieces = defaults.object(forKey: Keys.animatePieces) as? Bool ?? true
+        visualEffects = defaults.object(forKey: Keys.visualEffects) as? Bool ?? true
         let storedName = defaults.string(forKey: Keys.playerName) ?? ""
         playerName = storedName.isEmpty ? "You" : storedName
         let storedPort = defaults.object(forKey: Keys.hostPort) as? Int ?? 8080
@@ -117,6 +122,7 @@ final class AppSettings: ObservableObject {
         showLegalMoves = true
         showCoordinates = true
         animatePieces = true
+        visualEffects = true
         playerName = "You"
         hostPort = 8080
         customDeck = []

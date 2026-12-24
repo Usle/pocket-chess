@@ -70,6 +70,13 @@ final class GameSession: ObservableObject {
     @Published var hostGameNumber = 1
     @Published var drawOfferBy: ChessColor?
 
+    // Visual effects, hints and board view
+    @Published private(set) var effect: BoardEffect?
+    @Published private(set) var hintMove: Move?
+    @Published private(set) var hintLabel: String?
+    @Published private(set) var hintThinking = false
+    @Published private(set) var manualFlip = false
+
     private(set) var hostingMode: MatchMode?
     private var matchStarted = false
     private var snapshotRevision = 0
@@ -77,6 +84,8 @@ final class GameSession: ObservableObject {
     private var clockTimer: Timer?
     private var lastClockDate: Date?
     private var aiTask: Task<Void, Never>?
+    private var effectCounter = 0
+    private var hintTask: Task<Void, Never>?
 
     // MARK: - Derived state
 
@@ -99,10 +108,16 @@ final class GameSession: ObservableObject {
         powerGame != nil
     }
 
-    /// Colour shown at the bottom of the board.
+    /// Colour shown at the bottom of the board. The AI game starts with the player below;
+    /// the Flip button rotates the view for every mode.
     var boardOrientation: ChessColor {
-        if case .ai = mode { return playerColor }
-        return .white
+        let base: ChessColor
+        if case .ai = mode {
+            base = playerColor
+        } else {
+            base = .white
+        }
+        return manualFlip ? base.opposite : base
     }
 
     var bottomColor: ChessColor { boardOrientation }
@@ -115,6 +130,20 @@ final class GameSession: ObservableObject {
             return !game.records.isEmpty
         case .ai:
             return !game.records.isEmpty && !aiThinking
+        default:
+            return false
+        }
+    }
+
+    /// True when the Hint button can find a move for the side to play on this iPhone.
+    var canHint: Bool {
+        guard let game = standardGame, !game.status.isOver, !isOnline, !isPower,
+              !aiThinking, !hintThinking else { return false }
+        switch mode {
+        case .localStandard:
+            return true
+        case .ai:
+            return game.sideToMove == playerColor
         default:
             return false
         }
@@ -584,6 +613,7 @@ final class GameSession: ObservableObject {
             selectedSquare = nil
             legalTargets = []
             lastMoveSquares = [record.move.from, record.move.to]
+            emitStandardEffect(record)
             playSound(for: record)
             Haptics.impact(record.captured != nil ? .medium : .light)
             finishOnline()
@@ -592,6 +622,7 @@ final class GameSession: ObservableObject {
             let event = try game.makeMove(from: from, to: to, promotion: promotion)
             powerGame = game
             lastMoveSquares = event.squares
+            emitPowerEffect(event)
             playPowerEventSound(event)
             Haptics.impact(.light)
             finishOnline()
@@ -607,6 +638,7 @@ final class GameSession: ObservableObject {
         if game.pending == nil, let event = game.lastEvent, event.id != lastSoundEventID {
             lastSoundEventID = event.id
             lastMoveSquares = event.squares
+            emitPowerEffect(event)
             playPowerEventSound(event)
         } else {
             sound("select")
@@ -745,6 +777,7 @@ final class GameSession: ObservableObject {
         promotionChoices = []
         showPromotion = false
         lastMoveSquares = [record.move.from, record.move.to]
+        emitStandardEffect(record)
         playSound(for: record)
         Haptics.impact(record.captured != nil ? .medium : .light)
         if game.status.isOver {
@@ -792,6 +825,11 @@ final class GameSession: ObservableObject {
             return
         }
         aiThinking = true
+        hintTask?.cancel()
+        hintTask = nil
+        hintMove = nil
+        hintLabel = nil
+        hintThinking = false
         selectedSquare = nil
         legalTargets = []
         aiTask?.cancel()
@@ -813,6 +851,7 @@ final class GameSession: ObservableObject {
         selectedSquare = nil
         legalTargets = []
         lastMoveSquares = [record.move.from, record.move.to]
+        emitStandardEffect(record)
         playSound(for: record)
         Haptics.impact(.light)
         if game.status.isOver {
@@ -835,7 +874,8 @@ final class GameSession: ObservableObject {
                 if game.pending == nil, let event = game.lastEvent {
                     lastSoundEventID = event.id
                     lastMoveSquares = event.squares
-                    playPowerEventSound(event)
+                    emitPowerEffect(event)
+            playPowerEventSound(event)
                 } else {
                     sound("select")
                 }
@@ -885,6 +925,7 @@ final class GameSession: ObservableObject {
             showPromotion = false
             lastSoundEventID = event.id
             lastMoveSquares = event.squares
+            emitPowerEffect(event)
             playPowerEventSound(event)
             Haptics.impact(event.isCheckmate ? .heavy : .light)
             finishPowerAction()
@@ -923,7 +964,8 @@ final class GameSession: ObservableObject {
             } else if let event = game.lastEvent {
                 lastSoundEventID = event.id
                 lastMoveSquares = event.squares
-                playPowerEventSound(event)
+                emitPowerEffect(event)
+            playPowerEventSound(event)
             }
             Haptics.impact(.medium)
             finishPowerAction()
@@ -943,7 +985,8 @@ final class GameSession: ObservableObject {
             if game.pending == nil, let event = game.lastEvent {
                 lastSoundEventID = event.id
                 lastMoveSquares = event.squares
-                playPowerEventSound(event)
+                emitPowerEffect(event)
+            playPowerEventSound(event)
             } else {
                 sound("select")
             }
@@ -965,7 +1008,8 @@ final class GameSession: ObservableObject {
             if let event = game.lastEvent {
                 lastSoundEventID = event.id
                 lastMoveSquares = event.squares
-                playPowerEventSound(event)
+                emitPowerEffect(event)
+            playPowerEventSound(event)
             }
             Haptics.selection()
             finishPowerAction()
@@ -1032,10 +1076,53 @@ final class GameSession: ObservableObject {
         promotionChoices = []
         showPromotion = false
         lastMoveSquares = game.records.last.map { [$0.move.from, $0.move.to] } ?? []
+        hintTask?.cancel()
+        hintTask = nil
+        hintMove = nil
+        hintLabel = nil
+        hintThinking = false
+        effect = nil
         Haptics.selection()
         if case .ai = mode {
             scheduleAIMoveIfNeeded()
         }
+    }
+
+    /// Asks the engine for a quick suggestion and draws an arrow on the board.
+    func requestHint() {
+        guard canHint, let game = standardGame else { return }
+        hintTask?.cancel()
+        hintMove = nil
+        hintLabel = nil
+        hintThinking = true
+        sound("select")
+        Haptics.selection()
+        let snapshot = game
+        let actor = game.sideToMove
+        hintTask = Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                ChessAI.bestMove(in: snapshot, difficulty: .beginner, timeLimitOverride: 0.35)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.hintThinking = false
+            guard let current = self.standardGame, !current.status.isOver,
+                  current.position.fen == snapshot.position.fen else { return }
+            guard let outcome else { return }
+            var probe = snapshot
+            let san = probe.make(move: outcome.move)?.san ?? "\(outcome.move.from)–\(outcome.move.to)"
+            self.hintMove = outcome.move
+            self.hintLabel = san
+            self.emitEffect(.hint, squares: [outcome.move.from, outcome.move.to], actor: actor,
+                            cardID: nil, title: "Hint · \(san)")
+        }
+    }
+
+    /// Rotates the board view for the player who holds the iPhone.
+    func toggleBoardOrientation() {
+        guard screen == .game else { return }
+        manualFlip.toggle()
+        sound("select")
+        Haptics.selection()
     }
 
     func requestOrAcceptDraw() {
@@ -1150,8 +1237,46 @@ final class GameSession: ObservableObject {
         showPromotion = false
         statusMessage = nil
         aiThinking = false
+        hintTask?.cancel()
+        hintTask = nil
+        hintMove = nil
+        hintLabel = nil
+        hintThinking = false
+        effect = nil
+        manualFlip = false
         lastSoundEventID = -1
         refreshLastMove()
+    }
+
+    // MARK: - Effects
+
+    private func emitEffect(_ kind: BoardEffectKind, squares: [Square], actor: ChessColor,
+                            cardID: String? = nil, title: String? = nil) {
+        effectCounter += 1
+        let newEffect = BoardEffect(id: effectCounter, kind: kind, squares: squares, actor: actor,
+                                    cardID: cardID, title: title)
+        effect = newEffect
+        let id = newEffect.id
+        let lifetime = kind.duration + 0.15
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(lifetime * 1_000_000_000))
+            if let self, self.effect?.id == id {
+                self.effect = nil
+            }
+        }
+    }
+
+    private func emitStandardEffect(_ record: MoveRecord) {
+        hintMove = nil
+        hintLabel = nil
+        emitEffect(BoardEffectKind.standard(record), squares: [record.move.from, record.move.to],
+                   actor: record.color, cardID: nil, title: record.san)
+    }
+
+    private func emitPowerEffect(_ event: PowerEvent) {
+        let kind = BoardEffectKind.power(event)
+        let title = event.isCard ? event.title : event.displayNotation
+        emitEffect(kind, squares: event.squares, actor: event.color, cardID: event.cardID, title: title)
     }
 
     private func refreshLastMove() {
@@ -1173,6 +1298,7 @@ final class GameSession: ObservableObject {
     private func showError(_ error: Error) {
         let message = error.localizedDescription
         statusMessage = message
+        emitEffect(.invalid, squares: [], actor: activeSide, cardID: nil, title: nil)
         sound("error")
         Haptics.notify(.error)
         Task { @MainActor in
@@ -1235,5 +1361,21 @@ final class GameSession: ObservableObject {
         } else {
             sound("draw")
         }
+        let kind: BoardEffectKind
+        if status.isDraw {
+            kind = .draw
+        } else if let winner = status.winner {
+            switch mode {
+            case .ai:
+                kind = winner == playerColor ? .victory : .defeat
+            case .onlineStandard, .onlinePower:
+                kind = winner == .white ? .victory : .defeat
+            default:
+                kind = .victory
+            }
+        } else {
+            kind = .draw
+        }
+        emitEffect(kind, squares: [], actor: status.winner ?? .white, cardID: nil, title: status.title)
     }
 }

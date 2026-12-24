@@ -361,6 +361,9 @@ final class GameSessionTests: XCTestCase {
 
     func testPowerSettingsAndBoardAssetLookups() {
         XCTAssertEqual(BoardTheme.walnut.assetName, "board_walnut")
+        XCTAssertEqual(BoardTheme.obsidian.assetName, "board_obsidian")
+        XCTAssertEqual(BoardTheme.jade.assetName, "board_jade")
+        XCTAssertEqual(BoardTheme.allCases.count, 6)
         XCTAssertEqual(PieceTheme.classic.assetPrefix, "piece_classic_")
         XCTAssertEqual(PieceTheme.gilded.assetPrefix, "piece_gilded_")
         XCTAssertEqual(GameSession.soundName(forCard: "rook_cannon"), "cannon")
@@ -368,5 +371,121 @@ final class GameSessionTests: XCTestCase {
         XCTAssertEqual(GameSession.soundName(forCard: "king_royal_shield"), "shield")
         XCTAssertEqual(GameSession.soundName(forCard: "queen_chaos_move"), "teleport")
         XCTAssertEqual(GameSession.soundName(forCard: "pawn_sacrifice"), "card")
+    }
+
+    func testBoardFlipTogglesOrientationForEveryMode() {
+        let session = GameSession()
+        session.startLocalStandard()
+        XCTAssertEqual(session.boardOrientation, .white)
+        XCTAssertEqual(session.topColor, .black)
+        session.toggleBoardOrientation()
+        XCTAssertEqual(session.boardOrientation, .black)
+        XCTAssertEqual(session.topColor, .white)
+        XCTAssertEqual(session.bottomColor, .black)
+        session.toggleBoardOrientation()
+        XCTAssertEqual(session.boardOrientation, .white)
+
+        // A new game starts from the standard side again.
+        session.toggleBoardOrientation()
+        session.startLocalPower(customDeck: nil)
+        XCTAssertEqual(session.boardOrientation, .white)
+
+        // AI games start with the player's colour at the bottom, and Flip rotates it.
+        let ai = GameSession()
+        ai.startAIGame(difficulty: .beginner, playerColor: .black)
+        XCTAssertEqual(ai.boardOrientation, .black)
+        ai.toggleBoardOrientation()
+        XCTAssertEqual(ai.boardOrientation, .white)
+        ai.leaveGame()
+    }
+
+    func testStandardEffectsForMoveCaptureAndCheckmate() {
+        let session = GameSession()
+        session.startLocalStandard()
+        session.tapSquare(sq(4, 1))
+        session.tapSquare(sq(4, 3)) // e4
+        XCTAssertEqual(session.effect?.kind, .move)
+        XCTAssertEqual(session.effect?.squares, [sq(4, 1), sq(4, 3)])
+        XCTAssertEqual(session.effect?.title, "e4")
+        XCTAssertEqual(session.effect?.actor, .white)
+
+        session.tapSquare(sq(3, 6))
+        session.tapSquare(sq(3, 4)) // d5
+        XCTAssertEqual(session.effect?.kind, .move)
+        session.tapSquare(sq(4, 3))
+        session.tapSquare(sq(3, 4)) // exd5
+        XCTAssertEqual(session.effect?.kind, .capture)
+        XCTAssertEqual(session.effect?.title, "exd5")
+
+        // Fools mate ends with the victory effect on the board.
+        let mate = GameSession()
+        mate.startLocalStandard()
+        mate.tapSquare(sq(5, 1)); mate.tapSquare(sq(5, 2)) // f3
+        mate.tapSquare(sq(4, 6)); mate.tapSquare(sq(4, 4)) // e5
+        mate.tapSquare(sq(6, 1)); mate.tapSquare(sq(6, 3)) // g4
+        mate.tapSquare(sq(3, 7)); mate.tapSquare(sq(7, 3)) // Qh4#
+        XCTAssertEqual(mate.standardGame?.status.kind, .checkmate)
+        XCTAssertEqual(mate.effect?.kind, .victory)
+    }
+
+    func testPowerCardEffectsMapping() {
+        let session = GameSession()
+        let deck = ["king_royal_shield", "rook_cannon", "rook_castle_wall", "queen_sniper", "bishop_portal", "pawn_pawn_rush"]
+        session.startLocalPower(customDeck: deck)
+        session.beginCard("king_royal_shield")
+        XCTAssertEqual(session.effect?.kind, .shield)
+        XCTAssertEqual(session.effect?.title, "Royal Shield")
+        XCTAssertEqual(session.effect?.cardID, "king_royal_shield")
+
+        XCTAssertEqual(BoardEffectKind.cardKind("rook_cannon"), .blast)
+        XCTAssertEqual(BoardEffectKind.cardKind("rook_castle_wall"), .wall)
+        XCTAssertEqual(BoardEffectKind.cardKind("bishop_color_control"), .shield)
+        XCTAssertEqual(BoardEffectKind.cardKind("bishop_portal"), .teleport)
+        XCTAssertEqual(BoardEffectKind.cardKind("pawn_pawn_rush"), .teleport)
+        XCTAssertEqual(BoardEffectKind.cardKind("pawn_promotion_boost"), .card)
+    }
+
+    func testHintSuggestsALegalMove() async {
+        let session = GameSession()
+        session.startLocalStandard()
+        XCTAssertTrue(session.canHint)
+        session.requestHint()
+        var waited = 0
+        while session.hintLabel == nil && waited < 120 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            waited += 1
+        }
+        XCTAssertFalse(session.hintThinking)
+        XCTAssertNotNil(session.hintLabel)
+        XCTAssertFalse((session.hintLabel ?? "").isEmpty)
+        let move = session.hintMove
+        XCTAssertNotNil(move)
+        if let move, let game = session.standardGame {
+            XCTAssertTrue(game.legalMoves.contains(where: {
+                $0.from == move.from && $0.to == move.to && $0.promotion == move.promotion
+            }))
+        }
+        XCTAssertEqual(session.effect?.kind, .hint)
+
+        // The hint clears after the suggested move is played.
+        session.tapSquare(sq(4, 1))
+        session.tapSquare(sq(4, 3))
+        XCTAssertNil(session.hintLabel)
+    }
+
+    func testVisualEffectsSettingDefaultsAndReset() {
+        let suite = "pc.tests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            XCTFail("Could not create test defaults")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.visualEffects)
+        settings.visualEffects = false
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertFalse(reloaded.visualEffects)
+        reloaded.resetToDefaults()
+        XCTAssertTrue(reloaded.visualEffects)
     }
 }

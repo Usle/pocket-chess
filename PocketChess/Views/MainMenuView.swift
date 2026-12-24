@@ -34,12 +34,12 @@ struct MainMenuView: View {
                             MenuButton(title: "Deck Builder", subtitle: settings.hasCustomDeck ? "Custom deck saved · 6 cards" : "Choose 6 cards for Power Chess", icon: "square.grid.2x2.fill") {
                                 session.open(.deck)
                             }
-                            MenuButton(title: "Settings", subtitle: "Board, pieces, audio, haptics, host port", icon: "gearshape.fill") {
+                            MenuButton(title: "Settings", subtitle: "Board, pieces, effects, audio, haptics, host port", icon: "gearshape.fill") {
                                 session.open(.settings)
                             }
                         }
                     }
-                    Text("Pocket Chess 1.0.0 · Offline-first · No account, no ads, no internet needed")
+                    Text("Pocket Chess 1.1.0 · Offline-first · No account, no ads, no internet needed")
                         .font(.caption2)
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
