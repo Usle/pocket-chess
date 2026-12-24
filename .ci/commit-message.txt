@@ -1,1 +1,0 @@
-test: fix Power Card and static file test expectations after first full run
