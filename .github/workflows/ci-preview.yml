@@ -24,13 +24,15 @@ jobs:
           set -euo pipefail
           ls -d /Applications/Xcode* 2>/dev/null || true
           XCODE_APP=""
-          for APP in /Applications/Xcode*.app; do
-            [ -d "$APP" ] || continue
-            VER=$("$APP/Contents/Developer/usr/bin/xcodebuild" -version 2>/dev/null | head -1 || true)
-            echo "$APP -> $VER"
-            case "$VER" in Xcode\ 26*) XCODE_APP="$APP"; break;; esac
+          for APP in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V -r); do
+            DEV="$APP/Contents/Developer"
+            VER=$("$DEV/usr/bin/xcodebuild" -version 2>/dev/null | head -1 || true)
+            case "$VER" in Xcode\ 26*) ;; *) continue;; esac
+            SIMS=$(DEVELOPER_DIR="$DEV" xcrun simctl list devices available 2>/dev/null | grep -cE '^[[:space:]]+iPhone' || true)
+            echo "$APP -> $VER (available iPhones: ${SIMS:-0})"
+            if [ "${SIMS:-0}" -gt 0 ]; then XCODE_APP="$APP"; break; fi
           done
-          if [ -z "$XCODE_APP" ]; then echo "No Xcode 26 app found"; exit 1; fi
+          if [ -z "$XCODE_APP" ]; then echo "No Xcode 26 with iOS Simulator runtimes found"; exit 1; fi
           echo "Using $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
