@@ -20,22 +20,24 @@ struct GameView: View {
                     topBar
                         .frame(height: metrics.topBarHeight)
                     Spacer(minLength: 0)
-                    VStack(spacing: GameLayoutMetrics.gap) {
-                        PlayerStrip(color: session.topColor, compact: metrics.compact)
-                            .frame(height: metrics.stripHeight)
-                        BoardView()
-                            .frame(width: metrics.boardSide, height: metrics.boardSide)
-                        PlayerStrip(color: session.bottomColor, compact: metrics.compact)
-                            .frame(height: metrics.stripHeight)
-                        infoArea
-                            .frame(height: metrics.infoHeight)
-                        GameToolbar(items: controlItems, height: metrics.toolbarHeight,
-                                    availableWidth: metrics.boardSide)
-                        if session.isPower {
-                            PowerHandView(compact: metrics.compact, totalHeight: metrics.handHeight)
+                    ScaledFit(width: metrics.boardSide,
+                              maxHeight: max(120, geometry.size.height - metrics.topBarHeight - 10)) {
+                        VStack(spacing: GameLayoutMetrics.gap) {
+                            PlayerStrip(color: session.topColor, compact: metrics.compact)
+                                .frame(height: metrics.stripHeight)
+                            BoardView()
+                                .frame(width: metrics.boardSide, height: metrics.boardSide)
+                            PlayerStrip(color: session.bottomColor, compact: metrics.compact)
+                                .frame(height: metrics.stripHeight)
+                            infoArea
+                                .frame(height: metrics.infoHeight)
+                            GameToolbar(items: controlItems, height: metrics.toolbarHeight,
+                                        availableWidth: metrics.boardSide)
+                            if session.isPower {
+                                PowerHandView(compact: metrics.compact, totalHeight: metrics.handHeight)
+                            }
                         }
                     }
-                    .frame(width: metrics.boardSide)
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 2)

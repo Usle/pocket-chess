@@ -354,8 +354,75 @@ struct PieceImageView: View {
     }
 }
 
-/// Standard screen wrapper: centered content, compact padding and a scroll
-/// fallback only when the content is taller than the screen.
+// MARK: - Fit-to-screen scaling
+
+private struct FitSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        if next.width > 1 || next.height > 1 { value = next }
+    }
+}
+
+/// Measures its content and scales it down (never up) so it always fits in the
+/// space it is given. Nothing is clipped and nothing needs scrolling.
+struct ScaledFit<Content: View>: View {
+    var width: CGFloat? = nil
+    var maxHeight: CGFloat? = nil
+    private let content: Content
+    @State private var naturalSize: CGSize = .zero
+
+    init(width: CGFloat? = nil, maxHeight: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+        self.width = width
+        self.maxHeight = maxHeight
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: FitSizeKey.self, value: proxy.size)
+                }
+            )
+            .onPreferenceChange(FitSizeKey.self) { size in
+                if abs(size.height - naturalSize.height) > 0.5 || abs(size.width - naturalSize.width) > 0.5 {
+                    naturalSize = size
+                }
+            }
+            .scaleEffect(fitScale, anchor: .center)
+            .frame(width: layoutWidth, height: layoutHeight, alignment: .center)
+    }
+
+    private var fitScale: CGFloat {
+        var value: CGFloat = 1
+        if let maxHeight, maxHeight > 1, naturalSize.height > 1 {
+            value = min(value, maxHeight / naturalSize.height)
+        }
+        if let width, width > 1, naturalSize.width > width + 0.5 {
+            value = min(value, width / naturalSize.width)
+        }
+        return max(0.5, value)
+    }
+
+    private var layoutWidth: CGFloat {
+        if let width { return width }
+        return naturalSize.width > 1 ? naturalSize.width : 0
+    }
+
+    private var layoutHeight: CGFloat {
+        guard naturalSize.height > 1 else { return maxHeight ?? 0 }
+        let scaled = naturalSize.height * fitScale
+        if let maxHeight { return min(scaled, maxHeight) }
+        return scaled
+    }
+}
+
+/// Standard screen wrapper: one centered column that always fits the safe area
+/// of every iPhone. If content is taller than the screen, it scales down a
+/// little instead of going offscreen or needing a scroll.
 struct CenteredScreen<Content: View>: View {
     var maxWidth: CGFloat = 480
     var spacing: CGFloat = 8
@@ -371,17 +438,109 @@ struct CenteredScreen<Content: View>: View {
         ZStack {
             WalnutBackground()
             GeometryReader { geometry in
-                ScrollView(showsIndicators: false) {
+                let columnWidth = min(maxWidth, max(1, geometry.size.width - 24))
+                let maxHeight = max(1, geometry.size.height - 10)
+                ScaledFit(width: columnWidth, maxHeight: maxHeight) {
                     VStack(spacing: spacing) {
                         content
                     }
-                    .frame(maxWidth: maxWidth)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: geometry.size.height, alignment: .center)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .center)
+            }
+        }
+    }
+}
+
+// MARK: - Tile and tabs
+
+/// Square-ish menu tile with an icon, title and optional one-line subtitle.
+struct MenuTile: View {
+    let title: String
+    var subtitle: String? = nil
+    let icon: String
+    var prominent = false
+    var compact = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            VStack(spacing: compact ? 2 : 3) {
+                ZStack {
+                    Circle()
+                        .fill(prominent
+                              ? AnyShapeStyle(Color.black.opacity(0.14))
+                              : AnyShapeStyle(LinearGradient(colors: [Theme.gold.opacity(0.26), Theme.goldDeep.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+                        .frame(width: compact ? 24 : 30, height: compact ? 24 : 30)
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 11 : 14, weight: .bold))
+                        .foregroundStyle(prominent ? Theme.ink : Theme.gold)
+                }
+                Text(title)
+                    .font(.system(size: compact ? 10.5 : 12, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.62)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 8.5, weight: .medium))
+                        .opacity(0.82)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .foregroundStyle(prominent ? Theme.ink : Theme.cream)
+            .padding(.horizontal, 5)
+            .padding(.vertical, compact ? 5 : 7)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: compact ? 58 : 74)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(prominent
+                          ? AnyShapeStyle(Theme.goldGradient)
+                          : AnyShapeStyle(LinearGradient(colors: [Theme.panelLight.opacity(0.92), Theme.panel.opacity(0.94)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(prominent ? Color.white.opacity(0.32) : Theme.gold.opacity(0.26), lineWidth: 1)
+            )
+        }
+        .buttonStyle(PressScaleButtonStyle(scale: 0.97))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Compact equal-width tab selector used by Settings and card screens.
+struct SegmentedTabs: View {
+    let titles: [String]
+    @Binding var selection: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                let active = selection == index
+                Button {
+                    guard selection != index else { return }
+                    Haptics.selection()
+                    selection = index
+                } label: {
+                    Text(title)
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                        .foregroundStyle(active ? Theme.ink : Theme.cream)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 28)
+                        .background(
+                            Capsule().fill(active
+                                           ? AnyShapeStyle(Theme.goldGradient)
+                                           : AnyShapeStyle(Theme.panelLight.opacity(0.85)))
+                        )
+                        .overlay(Capsule().stroke(active ? Color.clear : Theme.gold.opacity(0.26), lineWidth: 1))
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.95))
             }
         }
     }

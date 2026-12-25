@@ -4,21 +4,25 @@ struct MainMenuView: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        CenteredScreen(maxWidth: 440, spacing: 8) {
+        CenteredScreen(maxWidth: 460, spacing: 8) {
             hero
             Panel(padding: 8) {
                 VStack(spacing: 6) {
-                    MenuButton(title: "Play vs AI", icon: "cpu", prominent: true) {
-                        session.open(.aiSetup)
+                    HStack(spacing: 6) {
+                        MenuTile(title: "Play vs AI", subtitle: "5 AI levels", icon: "cpu", prominent: true) {
+                            session.open(.aiSetup)
+                        }
+                        MenuTile(title: "Pass & Play", subtitle: "One iPhone", icon: "person.2.fill") {
+                            session.startLocalStandard()
+                        }
                     }
-                    MenuButton(title: "Pass & Play", icon: "person.2.fill") {
-                        session.startLocalStandard()
-                    }
-                    MenuButton(title: "Power Chess", icon: "sparkles") {
-                        session.open(.powerSetup)
-                    }
-                    MenuButton(title: "Direct Match", subtitle: "Two iPhones · no Wi-Fi or data", icon: "iphone.radiowaves.left.and.right") {
-                        session.openNearbySetup()
+                    HStack(spacing: 6) {
+                        MenuTile(title: "Power Chess", subtitle: "24 cards", icon: "sparkles") {
+                            session.open(.powerSetup)
+                        }
+                        MenuTile(title: "Direct Match", subtitle: "No Wi-Fi or data", icon: "iphone.radiowaves.left.and.right") {
+                            session.openNearbySetup()
+                        }
                     }
                     MenuButton(title: "Host Match", subtitle: "Safari guest · Wi-Fi or hotspot", icon: "wifi") {
                         session.startHosting(mode: .standard)
@@ -26,14 +30,14 @@ struct MainMenuView: View {
                 }
             }
             Panel(padding: 8) {
-                VStack(spacing: 6) {
-                    MenuButton(title: "Card Collection", icon: "rectangle.portrait.on.rectangle.portrait") {
+                HStack(spacing: 6) {
+                    MenuTile(title: "Cards", icon: "rectangle.portrait.on.rectangle.portrait", compact: true) {
                         session.open(.cards)
                     }
-                    MenuButton(title: "Deck Builder", icon: "square.grid.2x2.fill") {
+                    MenuTile(title: "Deck", icon: "square.grid.2x2.fill", compact: true) {
                         session.open(.deck)
                     }
-                    MenuButton(title: "Settings", icon: "gearshape.fill") {
+                    MenuTile(title: "Settings", icon: "gearshape.fill", compact: true) {
                         session.open(.settings)
                     }
                 }
@@ -51,7 +55,7 @@ struct MainMenuView: View {
                 .interpolation(.high)
                 .scaledToFill()
                 .frame(maxWidth: .infinity)
-                .frame(height: 84)
+                .frame(height: 74)
                 .clipped()
             HStack(spacing: 6) {
                 Text("POCKET CHESS")

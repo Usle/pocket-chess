@@ -68,22 +68,35 @@ struct BoardEffectOverlay: View {
     }
 
     private func floatingTitle(_ title: String, progress: CGFloat) -> some View {
-        let appear = min(1, progress * 7)
-        let fade = 1 - max(0, (progress - 0.55) / 0.45)
-        return Text(title)
-            .font(.system(size: max(11, size * 0.040), weight: .black, design: .rounded))
+        let appear: CGFloat = min(1, progress * 7)
+        let fade: CGFloat = 1 - max(0, (progress - 0.55) / 0.45)
+        let fontSize: CGFloat = max(11, size * 0.040)
+        let hPad: CGFloat = size * 0.030
+        let vPad: CGFloat = size * 0.012
+        let labelScale: CGFloat = 0.78 + 0.26 * appear
+        let labelOpacity: Double = Double(appear * fade)
+        let yOffset: CGFloat = -size * 0.03 - size * 0.11 * progress
+        let labelWidth: CGFloat = size * 0.92
+        let accent: Color = effect.kind.accent
+        let text = Text(title)
+            .font(.system(size: fontSize, weight: .black, design: .rounded))
             .foregroundStyle(Theme.cream)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .padding(.horizontal, size * 0.030)
-            .padding(.vertical, size * 0.012)
-            .background(Capsule().fill(Theme.ink.opacity(0.84)))
-            .overlay(Capsule().stroke(effect.kind.accent.opacity(0.85), lineWidth: 1))
-            .shadow(color: effect.kind.accent.opacity(0.65), radius: 6)
-            .scaleEffect(0.78 + 0.26 * appear)
-            .opacity(Double(appear * fade))
-            .offset(y: -size * 0.03 - size * 0.11 * progress)
-            .frame(width: size * 0.92)
+            .padding(.horizontal, hPad)
+            .padding(.vertical, vPad)
+        let fill = Capsule().fill(Theme.ink.opacity(0.84))
+        let outline = Capsule().stroke(accent.opacity(0.85), lineWidth: 1)
+        let shadowColor = accent.opacity(0.65)
+        let titleView = text
+            .background(fill)
+            .overlay(outline)
+            .shadow(color: shadowColor, radius: 6)
+        return titleView
+            .scaleEffect(labelScale)
+            .opacity(labelOpacity)
+            .offset(y: yOffset)
+            .frame(width: labelWidth)
             .position(x: size / 2, y: size * 0.30)
     }
 

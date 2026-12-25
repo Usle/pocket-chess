@@ -9,7 +9,7 @@ struct NearbyGuestView: View {
 
     var body: some View {
         if let snapshot = guest.snapshot {
-            NearbyGuestBoardScreen(session: session, guest: guest, snapshot: snapshot)
+            NearbyGuestBoardScreen(guest: guest, snapshot: snapshot)
         } else {
             lobby
         }
@@ -184,23 +184,25 @@ private struct NearbyGuestBoardScreen: View {
                     topBar
                         .frame(height: metrics.topBarHeight)
                     Spacer(minLength: 0)
-                    VStack(spacing: GameLayoutMetrics.gap) {
-                        NearbyPlayerStrip(snapshot: snapshot, color: guest.game.orientation.opposite, compact: metrics.compact)
-                            .frame(height: metrics.stripHeight)
-                        NearbyBoardView(guest: guest, snapshot: snapshot)
-                            .frame(width: metrics.boardSide, height: metrics.boardSide)
-                        NearbyPlayerStrip(snapshot: snapshot, color: guest.game.orientation, compact: metrics.compact)
-                            .frame(height: metrics.stripHeight)
-                        infoArea
-                            .frame(height: metrics.infoHeight)
-                        GameToolbar(items: controlItems, height: metrics.toolbarHeight,
-                                    availableWidth: metrics.boardSide)
-                        if isPower {
-                            NearbyPowerHandView(guest: guest, snapshot: snapshot, compact: metrics.compact,
-                                                totalHeight: metrics.handHeight)
+                    ScaledFit(width: metrics.boardSide,
+                              maxHeight: max(120, geometry.size.height - metrics.topBarHeight - 10)) {
+                        VStack(spacing: GameLayoutMetrics.gap) {
+                            NearbyPlayerStrip(snapshot: snapshot, color: guest.game.orientation.opposite, compact: metrics.compact)
+                                .frame(height: metrics.stripHeight)
+                            NearbyBoardView(guest: guest, snapshot: snapshot)
+                                .frame(width: metrics.boardSide, height: metrics.boardSide)
+                            NearbyPlayerStrip(snapshot: snapshot, color: guest.game.orientation, compact: metrics.compact)
+                                .frame(height: metrics.stripHeight)
+                            infoArea
+                                .frame(height: metrics.infoHeight)
+                            GameToolbar(items: controlItems, height: metrics.toolbarHeight,
+                                        availableWidth: metrics.boardSide)
+                            if isPower {
+                                NearbyPowerHandView(guest: guest, snapshot: snapshot, compact: metrics.compact,
+                                                    totalHeight: metrics.handHeight)
+                            }
                         }
                     }
-                    .frame(width: metrics.boardSide)
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 2)

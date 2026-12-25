@@ -99,9 +99,9 @@ final class NearbyGuestLink: NearbyJoining {
     }
 
     private nonisolated static func deviceName(_ device: WAPairedDevice) -> String {
-        if let name = device.name, !name.isEmpty { return name }
+        if !device.name.isEmpty { return device.name }
         if let pairing = device.pairingInfo {
-            if let name = pairing.pairingName, !name.isEmpty { return name }
+            if !pairing.pairingName.isEmpty { return pairing.pairingName }
             if let vendor = pairing.vendorName, !vendor.isEmpty { return vendor }
         }
         return "iPhone"
