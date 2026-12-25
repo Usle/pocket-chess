@@ -1,0 +1,1 @@
+feat: add Direct Match (Wi-Fi Aware) with preview hooks for v1.3.0
