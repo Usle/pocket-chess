@@ -293,6 +293,13 @@ final class SnapshotTests: XCTestCase {
         XCTAssertTrue(services.contains(LocalNetworkPermission.serviceType))
         let transport = try XCTUnwrap(info["NSAppTransportSecurity"] as? [String: Any])
         XCTAssertEqual(transport["NSAllowsLocalNetworking"] as? Bool, true)
+
+        // Direct Match (Wi-Fi Aware) service names must match Config/PocketChess.entitlements.
+        let aware = try XCTUnwrap(info["WiFiAwareServices"] as? [String: Any])
+        let service = try XCTUnwrap(aware[NearbyService.serviceName] as? [String: Any])
+        XCTAssertNotNil(service["Publishable"])
+        XCTAssertNotNil(service["Subscribable"])
+        XCTAssertEqual(NearbyService.serviceName, LocalNetworkPermission.serviceType)
     }
 }
 

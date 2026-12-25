@@ -141,7 +141,8 @@ struct SettingsView: View {
             Panel(padding: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     SectionTitle(text: "About")
-                    aboutRow("Version", "1.2.1 (4)")
+                    aboutRow("Version", "1.3.0 (5)")
+                    aboutRow("Direct Match", "Wi-Fi Aware · iOS 26 · iPhone 12 or newer")
                     aboutRow("Engine", "Original Swift engine, verified with perft")
                     aboutRow("Assets", "24 Power Cards · original art and audio")
                     aboutRow("Dependencies", "Apple frameworks only")

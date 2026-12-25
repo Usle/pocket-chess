@@ -17,7 +17,10 @@ struct MainMenuView: View {
                     MenuButton(title: "Power Chess", icon: "sparkles") {
                         session.open(.powerSetup)
                     }
-                    MenuButton(title: "Host Match", icon: "wifi") {
+                    MenuButton(title: "Direct Match", subtitle: "Two iPhones · no Wi-Fi or data", icon: "iphone.radiowaves.left.and.right") {
+                        session.openNearbySetup()
+                    }
+                    MenuButton(title: "Host Match", subtitle: "Safari guest · Wi-Fi or hotspot", icon: "wifi") {
                         session.startHosting(mode: .standard)
                     }
                 }
@@ -35,7 +38,7 @@ struct MainMenuView: View {
                     }
                 }
             }
-            Text("Pocket Chess 1.2.1 · Offline · No account, no ads")
+            Text("Pocket Chess 1.3.0 · Offline · No account, no ads")
                 .font(.system(size: 9.5))
                 .foregroundStyle(Theme.muted)
         }

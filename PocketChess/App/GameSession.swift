@@ -21,6 +21,9 @@ final class GameSession: ObservableObject {
         case aiSetup
         case powerSetup
         case hostLobby
+        case nearbySetup
+        case nearbyHostLobby
+        case nearbyGuest
         case game
         case cards
         case deck
@@ -73,6 +76,11 @@ final class GameSession: ObservableObject {
     @Published var hostGameNumber = 1
     @Published var drawOfferBy: ChessColor?
 
+    // Direct Match (Wi-Fi Aware, no network needed)
+    @Published var nearbyHostLinkState: NearbyLinkState = .idle
+    @Published var nearbyHostDevices: [String] = []
+    @Published private(set) var isNearbyHost = false
+
     // Visual effects, hints and board view
     @Published private(set) var effect: BoardEffect?
     @Published private(set) var hintMove: Move?
@@ -84,6 +92,8 @@ final class GameSession: ObservableObject {
     private var matchStarted = false
     private var snapshotRevision = 0
     private var server: MatchServer?
+    private var nearbyServer: (any NearbyHosting)?
+    let nearbyGuest = NearbyGuestController()
     private let localNetworkPermission = LocalNetworkPermission()
     private var clockTimer: Timer?
     private var lastClockDate: Date?
@@ -111,6 +121,15 @@ final class GameSession: ObservableObject {
     var isPower: Bool {
         powerGame != nil
     }
+
+    /// True when this iPhone can host or join a Direct Match (Wi-Fi Aware).
+    var nearbySupported: Bool { NearbyLinkFactory.isSupported }
+
+    /// Name the host shows for the opponent in snapshots and player strips.
+    var guestDisplayName: String { isNearbyHost ? "Guest (iPhone)" : "Guest (Safari)" }
+
+    /// True when the active host link can carry messages to the guest.
+    private var onlineLinkReady: Bool { isNearbyHost ? nearbyServer != nil : serverRunning }
 
     /// Colour shown at the bottom of the board. The AI game starts with the player below;
     /// the Flip button rotates the view for every mode.
@@ -186,8 +205,10 @@ final class GameSession: ObservableObject {
     }
 
     func backToMenu() {
-        if isOnline || server != nil {
+        if isOnline || server != nil || nearbyServer != nil {
             stopHosting()
+        } else if screen == .nearbySetup || screen == .nearbyGuest {
+            leaveNearby()
         } else {
             screen = .menu
         }
@@ -197,7 +218,7 @@ final class GameSession: ObservableObject {
         aiTask?.cancel()
         aiTask = nil
         aiThinking = false
-        if isOnline || server != nil {
+        if isOnline || server != nil || nearbyServer != nil {
             stopHosting()
         } else {
             stopClockTimer()
@@ -270,43 +291,8 @@ final class GameSession: ObservableObject {
     }
 
     func startHosting(mode hostingMode: MatchMode, whiteDeck: [String]? = nil) {
-        teardownServer()
-        stopClockTimer()
-        self.hostingMode = hostingMode
-        hostGameNumber = 1
-        matchStarted = false
-        snapshotRevision = 0
-        whiteMs = 600_000
-        blackMs = 600_000
-        drawOfferBy = nil
-        guestConnected = false
-        serverRunning = false
-        serverError = nil
-        serverNotice = nil
-        selectedJoinAddressID = nil
-        localNetworkStatus = .checking
-        server?.stop()
-        server = nil
-
-        switch hostingMode {
-        case .standard:
-            standardGame = ChessGame()
-            powerGame = nil
-            self.mode = .onlineStandard
-        case .power:
-            standardGame = nil
-            let white: [String]
-            if let whiteDeck, PowerDeckBuilder.isValid(whiteDeck) {
-                white = whiteDeck
-            } else {
-                white = PowerDeckBuilder.quickDeck()
-            }
-            let black = PowerDeckBuilder.quickDeck(excluding: Set(white))
-            powerGame = PowerChessGame(whiteDeck: white, blackDeck: black)
-            self.mode = .onlinePower
-        }
-        resetInteraction()
-        roomCode = Self.makeRoomCode()
+        isNearbyHost = false
+        prepareHostGame(hostingMode: hostingMode, whiteDeck: whiteDeck)
         hostPort = UInt16(clamping: AppSettings.shared.hostPort)
         selectedJoinAddressID = nil
         refreshNetworkInfo()
@@ -338,6 +324,106 @@ final class GameSession: ObservableObject {
         checkLocalNetwork()
     }
 
+    /// Opens a Direct Match room on this iPhone. Both iPhones need this app;
+    /// Wi-Fi Aware connects them with no Wi-Fi router and no cellular signal.
+    func startDirectHosting(mode hostingMode: MatchMode, whiteDeck: [String]? = nil) {
+        guard NearbyLinkFactory.isSupported, let host = NearbyLinkFactory.makeHost() else {
+            statusMessage = "Direct Match needs iPhone 12 or newer with iOS 26."
+            return
+        }
+        isNearbyHost = true
+        prepareHostGame(hostingMode: hostingMode, whiteDeck: whiteDeck)
+        hostPort = 0
+        hostAddresses = []
+        joinURLs = []
+        primaryJoinURL = nil
+        qrImage = nil
+        wifiQRImage = nil
+        wifiQRMessage = nil
+        nearbyHostLinkState = .starting
+        nearbyHostDevices = []
+        host.onStateChange = { [weak self] state in self?.handleNearbyHostState(state) }
+        host.onGuestJoined = { [weak self] in self?.guestJoined() }
+        host.onGuestLeft = { [weak self] in self?.guestLeft() }
+        host.onMessage = { [weak self] text in self?.handleGuestMessage(text) }
+        host.onDevicesChanged = { [weak self] names in self?.nearbyHostDevices = names }
+        nearbyServer = host
+        host.start(roomCode: roomCode)
+        screen = .nearbyHostLobby
+        setWakeLock(true)
+        sound("card")
+    }
+
+    /// Resets all host state and builds the White game for the chosen mode.
+    private func prepareHostGame(hostingMode: MatchMode, whiteDeck: [String]?) {
+        teardownServer()
+        stopClockTimer()
+        self.hostingMode = hostingMode
+        hostGameNumber = 1
+        matchStarted = false
+        snapshotRevision = 0
+        whiteMs = 600_000
+        blackMs = 600_000
+        drawOfferBy = nil
+        guestConnected = false
+        serverRunning = false
+        serverError = nil
+        serverNotice = nil
+        selectedJoinAddressID = nil
+        localNetworkStatus = .checking
+
+        switch hostingMode {
+        case .standard:
+            standardGame = ChessGame()
+            powerGame = nil
+            self.mode = .onlineStandard
+        case .power:
+            standardGame = nil
+            let white: [String]
+            if let whiteDeck, PowerDeckBuilder.isValid(whiteDeck) {
+                white = whiteDeck
+            } else {
+                white = PowerDeckBuilder.quickDeck()
+            }
+            let black = PowerDeckBuilder.quickDeck(excluding: Set(white))
+            powerGame = PowerChessGame(whiteDeck: white, blackDeck: black)
+            self.mode = .onlinePower
+        }
+        resetInteraction()
+        roomCode = Self.makeRoomCode()
+    }
+
+    func openNearbySetup() {
+        sound("select")
+        screen = .nearbySetup
+    }
+
+    func startNearbyGuest() {
+        guard NearbyLinkFactory.isSupported else { return }
+        stopClockTimer()
+        sound("select")
+        setWakeLock(true)
+        nearbyGuest.start()
+        screen = .nearbyGuest
+    }
+
+    /// Leaves the Direct Match setup or guest lobby (or closes a direct room).
+    func leaveNearby() {
+        if isNearbyHost || nearbyServer != nil {
+            stopHosting()
+            return
+        }
+        nearbyGuest.leave()
+        localNetworkPermission.cancel()
+        setWakeLock(false)
+        stopClockTimer()
+        screen = .menu
+    }
+
+    func retryNearbyHost() {
+        nearbyServer?.retry()
+    }
+
     func cancelHosting() {
         stopHosting()
     }
@@ -348,12 +434,20 @@ final class GameSession: ObservableObject {
         server?.onGuestLeft = nil
         server?.onMessage = nil
         server?.stop()
+        nearbyServer?.onStateChange = nil
+        nearbyServer?.onGuestJoined = nil
+        nearbyServer?.onGuestLeft = nil
+        nearbyServer?.onMessage = nil
+        nearbyServer?.onDevicesChanged = nil
+        nearbyServer?.stop()
     }
 
     private func stopHosting() {
         teardownServer()
         localNetworkPermission.cancel()
+        nearbyGuest.leave()
         server = nil
+        nearbyServer = nil
         serverRunning = false
         guestConnected = false
         serverError = nil
@@ -374,11 +468,18 @@ final class GameSession: ObservableObject {
         drawOfferBy = nil
         hostGameNumber = 1
         snapshotRevision = 0
+        isNearbyHost = false
+        nearbyHostLinkState = .idle
+        nearbyHostDevices = []
         mode = .idle
         standardGame = nil
         powerGame = nil
         resetInteraction()
         screen = .menu
+    }
+
+    private func handleNearbyHostState(_ state: NearbyLinkState) {
+        nearbyHostLinkState = state
     }
 
     private func handleServerState(_ state: MatchServer.State) {
@@ -419,7 +520,7 @@ final class GameSession: ObservableObject {
         sound("select")
         Haptics.notify(.success)
         refreshLastMove()
-        if screen == .hostLobby {
+        if screen == .hostLobby || screen == .nearbyHostLobby {
             screen = .game
         }
         publishSnapshot()
@@ -522,14 +623,14 @@ final class GameSession: ObservableObject {
             return SnapshotBuilder.standard(game: game, room: roomCode, revision: snapshotRevision,
                                             gameNumber: hostGameNumber, clock: clock, drawOfferBy: drawOfferBy,
                                             opponentConnected: guestConnected, whiteName: "Host (iPhone)",
-                                            blackName: "Guest (Safari)", theme: theme,
+                                            blackName: guestDisplayName, theme: theme,
                                             soundEnabled: settings.soundEnabled)
         case .onlinePower:
             guard let game = powerGame else { return nil }
             return SnapshotBuilder.power(game: game, room: roomCode, revision: snapshotRevision,
                                          gameNumber: hostGameNumber, clock: clock, drawOfferBy: drawOfferBy,
                                          opponentConnected: guestConnected, whiteName: "Host (iPhone)",
-                                         blackName: "Guest (Safari)", theme: theme,
+                                         blackName: guestDisplayName, theme: theme,
                                          soundEnabled: settings.soundEnabled)
         default:
             return nil
@@ -537,10 +638,26 @@ final class GameSession: ObservableObject {
     }
 
     func publishSnapshot() {
-        guard isOnline, serverRunning, let server else { return }
+        guard isOnline, onlineLinkReady else { return }
         snapshotRevision += 1
         guard let snapshot = makeSnapshot() else { return }
-        server.send(WireCodec.snapshotMessage(snapshot))
+        sendToGuest(WireCodec.snapshotMessage(snapshot))
+    }
+
+    private func sendToGuest(_ text: String) {
+        if let nearbyServer {
+            nearbyServer.send(text)
+        } else {
+            server?.send(text)
+        }
+    }
+
+    private func sendErrorToGuest(_ message: String) {
+        if let nearbyServer {
+            nearbyServer.sendError(message)
+        } else {
+            server?.sendError(message)
+        }
     }
 
     private func startClockTimer() {
@@ -561,7 +678,7 @@ final class GameSession: ObservableObject {
     }
 
     private func clockTick() {
-        guard isOnline, serverRunning, guestConnected, let status = activeStatus, !status.isOver else {
+        guard isOnline, onlineLinkReady, guestConnected, let status = activeStatus, !status.isOver else {
             lastClockDate = Date()
             return
         }
@@ -646,7 +763,7 @@ final class GameSession: ObservableObject {
                 break
             }
         } catch {
-            server?.sendError(error.localizedDescription)
+            sendErrorToGuest(error.localizedDescription)
         }
     }
 
@@ -1429,3 +1546,124 @@ final class GameSession: ObservableObject {
         emitEffect(kind, squares: [], actor: status.winner ?? .white, cardID: nil, title: status.title)
     }
 }
+
+#if DEBUG
+extension GameSession {
+    /// Deterministic state for simulator GUI screenshots. Debug builds only.
+    func applyPreviewScreen(_ name: String) {
+        let previewDeck = ["king_royal_shield", "rook_cannon", "rook_castle_wall", "queen_sniper", "bishop_portal", "pawn_pawn_rush"]
+        let previewTheme = SnapshotTheme(board: "walnut", piece: "gilded")
+        switch name {
+        case "aiSetup":
+            open(.aiSetup)
+        case "powerSetup":
+            open(.powerSetup)
+        case "cards":
+            open(.cards)
+        case "deck":
+            open(.deck)
+        case "settings":
+            open(.settings)
+        case "hostLobby":
+            hostingMode = .standard
+            roomCode = "ABCD"
+            hostPort = 8080
+            serverRunning = true
+            localNetworkStatus = .allowed
+            let wifi = NetworkAddress(interface: "en0", address: "192.168.1.20", family: "IPv4")
+            let hotspot = NetworkAddress(interface: "bridge100", address: "172.20.10.1", family: "IPv4")
+            hostAddresses = [wifi, hotspot]
+            selectedJoinAddressID = wifi.id
+            let urls = [wifi, hotspot].map { NetworkInfo.joinURL(for: $0, port: 8080, room: roomCode) }
+            joinURLs = urls
+            primaryJoinURL = urls.first
+            qrImage = urls.first.flatMap { QRCodeGenerator.image(from: $0) }
+            screen = .hostLobby
+        case "nearbySetup":
+            screen = .nearbySetup
+        case "nearbyHostLobby":
+            hostingMode = .standard
+            roomCode = "ABCD"
+            isNearbyHost = true
+            nearbyHostLinkState = .waiting("Pair the two iPhones first. Keep both apps open and close together.")
+            nearbyHostDevices = []
+            screen = .nearbyHostLobby
+        case "nearbyHostLobbyPaired":
+            hostingMode = .power
+            roomCode = "ABCD"
+            isNearbyHost = true
+            nearbyHostLinkState = .ready
+            nearbyHostDevices = ["Sam's iPhone"]
+            screen = .nearbyHostLobby
+        case "nearbyGuestLobby":
+            nearbyGuest.loadPreview(linkState: .ready, devices: ["Sam's iPhone"])
+            screen = .nearbyGuest
+        case "nearbyGuestUnsupported":
+            nearbyGuest.start()
+            screen = .nearbyGuest
+        case "gameStandard":
+            startLocalStandard()
+            tapSquare(sq(4, 1)); tapSquare(sq(4, 3))
+            tapSquare(sq(4, 6)); tapSquare(sq(4, 4))
+            tapSquare(sq(6, 0)); tapSquare(sq(5, 2))
+            tapSquare(sq(1, 7)); tapSquare(sq(2, 5))
+            tapSquare(sq(3, 1))
+        case "gameAI":
+            startAIGame(difficulty: .intermediate, playerColor: .white)
+        case "gamePower":
+            startLocalPower(customDeck: previewDeck)
+            tapSquare(sq(4, 1)); tapSquare(sq(4, 3))
+            beginCard("king_royal_shield")
+        case "gamePowerPrompt":
+            startLocalPower(customDeck: previewDeck)
+            tapSquare(sq(4, 1)); tapSquare(sq(4, 3))
+            beginCard("rook_cannon")
+        case "gameOver":
+            startLocalStandard()
+            tapSquare(sq(5, 1)); tapSquare(sq(5, 2))
+            tapSquare(sq(4, 6)); tapSquare(sq(4, 4))
+            tapSquare(sq(6, 1)); tapSquare(sq(6, 3))
+            tapSquare(sq(3, 7)); tapSquare(sq(7, 3))
+        case "guestStandard":
+            var game = ChessGame()
+            _ = game.make(from: sq(4, 1), to: sq(4, 3))
+            _ = game.make(from: sq(4, 6), to: sq(4, 4))
+            _ = game.make(from: sq(6, 0), to: sq(5, 2))
+            _ = game.make(from: sq(1, 7), to: sq(2, 5))
+            let clock = SnapshotClock(enabled: true, whiteMs: 512_000, blackMs: 587_000, running: .black)
+            let snapshot = SnapshotBuilder.standard(game: game, room: "DEMO", revision: 4, gameNumber: 1,
+                                                    clock: clock, drawOfferBy: nil, opponentConnected: true,
+                                                    whiteName: "Host (iPhone)", blackName: "Guest (iPhone)",
+                                                    theme: previewTheme, soundEnabled: false)
+            nearbyGuest.loadPreview(snapshot: snapshot, linkState: .connected)
+            screen = .nearbyGuest
+        case "guestPower":
+            var game = PowerChessGame(whiteDeck: previewDeck, blackDeck: previewDeck, fen: ChessPosition.startFEN)
+            _ = try? game.makeMove(from: sq(4, 1), to: sq(4, 3))
+            _ = try? game.beginCard("rook_cannon")
+            let clock = SnapshotClock(enabled: true, whiteMs: 545_000, blackMs: 572_000, running: .black)
+            let snapshot = SnapshotBuilder.power(game: game, room: "DEMO", revision: 3, gameNumber: 1,
+                                                 clock: clock, drawOfferBy: nil, opponentConnected: true,
+                                                 whiteName: "Host (iPhone)", blackName: "Guest (iPhone)",
+                                                 theme: previewTheme, soundEnabled: false)
+            nearbyGuest.loadPreview(snapshot: snapshot, linkState: .connected)
+            screen = .nearbyGuest
+        case "guestGameOver":
+            var game = ChessGame()
+            _ = game.make(from: sq(5, 1), to: sq(5, 2))
+            _ = game.make(from: sq(4, 6), to: sq(4, 4))
+            _ = game.make(from: sq(6, 1), to: sq(6, 3))
+            _ = game.make(from: sq(3, 7), to: sq(7, 3))
+            let clock = SnapshotClock(enabled: true, whiteMs: 598_000, blackMs: 596_000, running: nil)
+            let snapshot = SnapshotBuilder.standard(game: game, room: "DEMO", revision: 8, gameNumber: 1,
+                                                    clock: clock, drawOfferBy: nil, opponentConnected: true,
+                                                    whiteName: "Host (iPhone)", blackName: "Guest (iPhone)",
+                                                    theme: previewTheme, soundEnabled: false)
+            nearbyGuest.loadPreview(snapshot: snapshot, linkState: .connected)
+            screen = .nearbyGuest
+        default:
+            break
+        }
+    }
+}
+#endif

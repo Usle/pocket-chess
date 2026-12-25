@@ -188,13 +188,22 @@ struct PowerSetupView: View {
             Button {
                 session.startHosting(mode: .power, whiteDeck: chosenDeck)
             } label: {
-                Label("Host Online Match", systemImage: "wifi")
+                Label("Host Match (Safari guest)", systemImage: "wifi")
             }
             .buttonStyle(GoldButtonStyle(prominent: false))
-            Text("You are White. In an online match, the guest plays Black from Safari.")
+            Button {
+                session.startDirectHosting(mode: .power, whiteDeck: chosenDeck)
+            } label: {
+                Label("Direct Match (two iPhones)", systemImage: "iphone.radiowaves.left.and.right")
+            }
+            .buttonStyle(GoldButtonStyle(prominent: false))
+            .disabled(!session.nearbySupported)
+            .opacity(session.nearbySupported ? 1 : 0.45)
+            Text("You are White. In Host Match, the guest plays Black from Safari on Wi-Fi or a Personal Hotspot. In Direct Match, the other iPhone plays Black with this app and needs no network at all.")
                 .font(.system(size: 9))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear {
             useCustomDeck = settings.hasCustomDeck

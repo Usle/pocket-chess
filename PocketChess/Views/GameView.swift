@@ -141,9 +141,9 @@ struct GameView: View {
         case .localPower:
             return "Power Chess"
         case .onlineStandard:
-            return "Host Match"
+            return session.isNearbyHost ? "Direct Match" : "Host Match"
         case .onlinePower:
-            return "Power Chess · Host"
+            return session.isNearbyHost ? "Power Chess · Direct" : "Power Chess · Host"
         }
     }
 
@@ -153,9 +153,11 @@ struct GameView: View {
             return "You play \(session.playerColor.name) · \(difficulty.stars) of 5 stars"
         case .onlineStandard, .onlinePower:
             if session.guestConnected {
-                return "Guest joined from Safari"
+                return session.isNearbyHost ? "Guest joined from the other iPhone" : "Guest joined from Safari"
             }
-            return "Waiting for the guest to reconnect…"
+            return session.isNearbyHost
+                ? "Waiting for the other iPhone to reconnect…"
+                : "Waiting for the guest to reconnect…"
         case .localPower:
             return "\(session.activeSide.name) to move · \(session.powerGame?.events.count ?? 0) turns played"
         case .localStandard:
@@ -494,7 +496,8 @@ struct PlayerStrip: View {
     private var name: String {
         switch session.mode {
         case .onlineStandard, .onlinePower:
-            return color == .white ? "White · Host (this iPhone)" : "Black · Guest (Safari)"
+            if color == .white { return "White · Host (this iPhone)" }
+            return session.isNearbyHost ? "Black · Guest (iPhone)" : "Black · Guest (Safari)"
         case .ai(let difficulty):
             return color == session.playerColor
                 ? "\(settings.playerName) · \(color.name)"
@@ -618,9 +621,13 @@ struct PowerHandView: View {
     private func blockedHint(actor: ChessColor) -> String {
         if session.isOnline {
             if actor == .black {
-                return "· Guest plays their cards in Safari"
+                return session.isNearbyHost
+                    ? "· Guest plays their cards on their iPhone"
+                    : "· Guest plays their cards in Safari"
             }
-            return "· Waiting for the guest to reconnect"
+            return session.isNearbyHost
+                ? "· Waiting for the guest iPhone"
+                : "· Waiting for the guest to reconnect"
         }
         return ""
     }
