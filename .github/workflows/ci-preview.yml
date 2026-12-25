@@ -22,12 +22,18 @@ jobs:
       - name: Select Xcode 26
         run: |
           set -euo pipefail
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$XCODE_APP" ]; then XCODE_APP=/Applications/Xcode.app; fi
+          ls -d /Applications/Xcode* 2>/dev/null || true
+          XCODE_APP=""
+          for APP in /Applications/Xcode*.app; do
+            [ -d "$APP" ] || continue
+            VER=$("$APP/Contents/Developer/usr/bin/xcodebuild" -version 2>/dev/null | head -1 || true)
+            echo "$APP -> $VER"
+            case "$VER" in Xcode\ 26*) XCODE_APP="$APP"; break;; esac
+          done
+          if [ -z "$XCODE_APP" ]; then echo "No Xcode 26 app found"; exit 1; fi
           echo "Using $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
-          xcodebuild -version | grep -q 'Xcode 26'
       - name: Run unit tests
         run: |
           set -o pipefail
