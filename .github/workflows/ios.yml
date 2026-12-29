@@ -34,8 +34,9 @@ jobs:
           if [ -z "$XCODE_APP" ]; then XCODE_APP=/Applications/Xcode.app; fi
           echo "Using $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          xcodebuild -version
-          xcodebuild -version | grep -q 'Xcode 26'
+          XCODE_VER=$(xcodebuild -version)
+          echo "$XCODE_VER"
+          case "$XCODE_VER" in *"Xcode 26"*) ;; *) echo 'Xcode 26 is required'; exit 1;; esac
       - name: Verify source and asset tree
         run: |
           set -euo pipefail
@@ -89,14 +90,18 @@ jobs:
           xcodebuild build -project PocketChess.xcodeproj -scheme PocketChess -sdk iphoneos -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build/device-build.log
           APP="build/DerivedData/Build/Products/Release-iphoneos/PocketChess.app"
           test -d "$APP"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" | grep -qx "${VERSION}"
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          echo "App version: $APP_VERSION"
+          test "$APP_VERSION" = "${VERSION}"
           /usr/libexec/PlistBuddy -c 'Print :WiFiAwareServices' "$APP/Info.plist" >/dev/null
-          otool -L "$APP/PocketChess" | grep -q 'WiFiAware.framework' || { echo 'WiFiAware framework is missing from the device build'; exit 1; }
+          LINKED=$(otool -L "$APP/PocketChess")
+          case "$LINKED" in *WiFiAware.framework*) ;; *) echo 'WiFiAware framework is missing from the device build'; exit 1;; esac
           rm -rf build/Payload
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
           (cd build && zip -qry "PocketChess-${VERSION}-unsigned.ipa" Payload)
-          unzip -l "build/PocketChess-${VERSION}-unsigned.ipa" | head -24
+          unzip -l "build/PocketChess-${VERSION}-unsigned.ipa" > build/ipa-list.txt
+          head -24 build/ipa-list.txt
           shasum -a 256 "build/PocketChess-${VERSION}-unsigned.ipa" | tee build/IPA-SHA256.txt
       - name: Write test summary
         if: always()
