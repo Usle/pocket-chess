@@ -26,6 +26,7 @@ struct PocketChessApp: App {
 
 struct RootView: View {
     @EnvironmentObject var session: GameSession
+    @EnvironmentObject var settings: AppSettings
 
     var body: some View {
         ZStack {
@@ -54,7 +55,7 @@ struct RootView: View {
                 SettingsView()
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: session.screen)
+        .animation(settings.motionEnabled ? .easeInOut(duration: 0.22) : nil, value: session.screen)
         .onAppear {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments

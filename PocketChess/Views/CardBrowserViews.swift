@@ -70,7 +70,7 @@ struct CardCollectionView: View {
         let category = categories[categoryIndex]
         let cards = PowerCardCatalog.all.filter { $0.category == category }
         CenteredScreen(maxWidth: 460, spacing: 8) {
-            ScreenHeader(title: "Card Collection", subtitle: "Tap a card for its rules", trailing: "24") {
+            ScreenHeader(title: "Card Collection", subtitle: "Tap a card to inspect it and read its rules", trailing: "24") {
                 session.backToMenu()
             }
             CardCategoryTabs(selection: $categoryIndex)
@@ -91,7 +91,7 @@ struct CardCollectionView: View {
                         .font(.system(size: 8.5, weight: .bold))
                         .tracking(1.0)
                         .foregroundStyle(Theme.gold)
-                    Text("Every card can be used once per game. Tap a card to read its text and the exact rule used in the app.")
+                    Text("Every card can be used once per game. Tap a card to look at it up close and read the exact rule used in the app.")
                         .font(.system(size: 9))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -139,6 +139,7 @@ struct DeckBuilderView: View {
     @State private var categoryIndex = 0
     @State private var selection: [String] = []
     @State private var loaded = false
+    @State private var inspected: PowerCard?
     private let categories = PieceKind.allCases
 
     var body: some View {
@@ -176,6 +177,9 @@ struct DeckBuilderView: View {
                     .buttonStyle(GoldButtonStyle(prominent: false))
                 }
             }
+        }
+        .sheet(item: $inspected) { card in
+            CardDetailSheet(card: card)
         }
         .onAppear {
             if !loaded {
@@ -228,7 +232,7 @@ struct DeckBuilderView: View {
         let count = selection.count
         let text: String
         if count < 6 {
-            text = "Choose \(6 - count) more card\(6 - count == 1 ? "" : "s"). Tap a card to add or remove it."
+            text = "Choose \(6 - count) more card\(6 - count == 1 ? "" : "s"). Tap a card to add it, or \u{24D8} to inspect it."
         } else {
             text = "Deck is full. Tap a card to remove it, or save your deck."
         }
@@ -243,55 +247,71 @@ struct DeckBuilderView: View {
     private func cardSlot(_ card: PowerCard) -> some View {
         let index = selection.firstIndex(of: card.id)
         let selected = index != nil
-        return Button {
-            if let index {
-                selection.remove(at: index)
-                Haptics.selection()
-            } else if selection.count < 6 {
-                selection.append(card.id)
-                Haptics.impact(.light)
-            } else {
-                Haptics.notify(.warning)
-            }
-        } label: {
-            VStack(spacing: 3) {
-                Image(card.assetName)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 116)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-                Text(card.name)
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.cream)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-            }
-            .padding(5)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(selected ? Theme.gold.opacity(0.20) : Theme.panel.opacity(0.72))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(selected ? Theme.gold : Theme.gold.opacity(0.20), lineWidth: selected ? 1.8 : 1)
-            )
-            .overlay(alignment: .topTrailing) {
+        return ZStack(alignment: .topLeading) {
+            Button {
                 if let index {
-                    Text("\(index + 1)")
-                        .font(.system(size: 8, weight: .black))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 16, height: 16)
-                        .background(Circle().fill(Theme.gold))
-                        .padding(7)
+                    selection.remove(at: index)
+                    Haptics.selection()
+                } else if selection.count < 6 {
+                    selection.append(card.id)
+                    Haptics.impact(.light)
+                } else {
+                    Haptics.notify(.warning)
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(card.assetName)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 116)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                    Text(card.name)
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.cream)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                }
+                .padding(5)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(selected ? Theme.gold.opacity(0.20) : Theme.panel.opacity(0.72))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(selected ? Theme.gold : Theme.gold.opacity(0.20), lineWidth: selected ? 1.8 : 1)
+                )
+                .overlay(alignment: .topTrailing) {
+                    if let index {
+                        Text("\(index + 1)")
+                            .font(.system(size: 8, weight: .black))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 16, height: 16)
+                            .background(Circle().fill(Theme.gold))
+                            .padding(7)
+                    }
                 }
             }
+            .buttonStyle(PressScaleButtonStyle(scale: 0.96))
+            .animation(.easeOut(duration: 0.14), value: selected)
+            Button {
+                Haptics.selection()
+                inspected = card
+            } label: {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.goldBright)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Theme.bgBottom.opacity(0.86)))
+                    .overlay(Circle().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+            }
+            .buttonStyle(PressScaleButtonStyle(scale: 0.9))
+            .accessibilityLabel("Inspect \(card.name)")
+            .padding(3)
         }
-        .buttonStyle(PressScaleButtonStyle(scale: 0.96))
-        .animation(.easeOut(duration: 0.14), value: selected)
     }
 
     private func saveDeck() {

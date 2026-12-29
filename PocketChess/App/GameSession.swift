@@ -91,6 +91,7 @@ final class GameSession: ObservableObject {
     private(set) var hostingMode: MatchMode?
     private var matchStarted = false
     private var snapshotRevision = 0
+    private var qrURL: String?
     private var server: MatchServer?
     private var nearbyServer: (any NearbyHosting)?
     let nearbyGuest = NearbyGuestController()
@@ -460,6 +461,7 @@ final class GameSession: ObservableObject {
         joinURLs = []
         primaryJoinURL = nil
         qrImage = nil
+        qrURL = nil
         wifiQRImage = nil
         wifiQRMessage = nil
         hostAddresses = []
@@ -532,9 +534,21 @@ final class GameSession: ObservableObject {
         publishSnapshot()
     }
 
+    /// True while this iPhone is sharing its connection through Personal Hotspot
+    /// (or another peer-to-peer hotspot interface).
+    var hotspotDetected: Bool {
+        hostAddresses.contains { $0.isLikelyHotspot }
+    }
+
+    /// Reads the current Wi-Fi and Personal Hotspot addresses. Safe to call
+    /// often: it only publishes when the address list, the chosen link or the
+    /// QR code actually changes. The lobby calls it every two seconds so a
+    /// hotspot that is switched on while the lobby is open appears by itself.
     func refreshNetworkInfo() {
         let addresses = NetworkInfo.addresses()
-        hostAddresses = addresses
+        if addresses != hostAddresses {
+            hostAddresses = addresses
+        }
         let port = hostPort == 0 ? UInt16(clamping: AppSettings.shared.hostPort) : hostPort
         var targets: [(address: NetworkAddress, url: String)] = []
         if !roomCode.isEmpty {
@@ -545,18 +559,33 @@ final class GameSession: ObservableObject {
                 }
             }
         }
-        joinURLs = targets.map { $0.url }
+        let urls = targets.map { $0.url }
+        if joinURLs != urls {
+            joinURLs = urls
+        }
+        let chosen: (address: NetworkAddress, url: String)?
         if let selected = selectedJoinAddressID,
            let match = targets.first(where: { $0.address.id == selected }) {
-            primaryJoinURL = match.url
+            chosen = match
         } else {
-            selectedJoinAddressID = targets.first?.address.id
-            primaryJoinURL = targets.first?.url
+            chosen = targets.first
         }
-        if let primary = primaryJoinURL {
-            qrImage = QRCodeGenerator.image(from: primary)
-        } else {
+        let newSelectedID = chosen?.address.id
+        if selectedJoinAddressID != newSelectedID {
+            selectedJoinAddressID = newSelectedID
+        }
+        let newPrimary = chosen?.url
+        if primaryJoinURL != newPrimary {
+            primaryJoinURL = newPrimary
+        }
+        if let primary = newPrimary {
+            if qrImage == nil || qrURL != primary {
+                qrImage = QRCodeGenerator.image(from: primary)
+                qrURL = primary
+            }
+        } else if qrImage != nil {
             qrImage = nil
+            qrURL = nil
         }
     }
 

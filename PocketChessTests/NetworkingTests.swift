@@ -519,6 +519,50 @@ final class GameSessionTests: XCTestCase {
         reloaded.resetToDefaults()
         XCTAssertTrue(reloaded.visualEffects)
     }
+
+    func testGraphicsQualityDefaultsPersistsAndControlsEffects() {
+        let suite = "pc.tests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            XCTFail("Could not create test defaults")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(GraphicsQuality.allCases.map(\.title), ["Lowest", "Balanced", "High"])
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.graphicsQuality, .high)
+        XCTAssertTrue(settings.motionEnabled)
+        XCTAssertTrue(settings.effectsEnabled)
+        XCTAssertTrue(settings.pieceAnimationEnabled)
+        XCTAssertTrue(settings.confettiEnabled)
+        XCTAssertEqual(GraphicsQuality.high.effectUpdatesPerSecond, 60)
+        XCTAssertTrue(GraphicsQuality.high.usesHighQualityImages)
+
+        settings.graphicsQuality = .lowest
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.graphicsQuality, .lowest)
+        XCTAssertFalse(reloaded.motionEnabled)
+        XCTAssertFalse(reloaded.effectsEnabled)
+        XCTAssertFalse(reloaded.pieceAnimationEnabled)
+        XCTAssertFalse(reloaded.confettiEnabled)
+        XCTAssertEqual(GraphicsQuality.lowest.effectUpdatesPerSecond, 0)
+        XCTAssertFalse(GraphicsQuality.lowest.usesHighQualityImages)
+
+        // The lowest level wins over the individual effect switches.
+        reloaded.visualEffects = true
+        reloaded.animatePieces = true
+        XCTAssertFalse(reloaded.effectsEnabled)
+        XCTAssertFalse(reloaded.pieceAnimationEnabled)
+
+        // Balanced keeps board effects but at 30 fps and without confetti.
+        reloaded.graphicsQuality = .balanced
+        XCTAssertTrue(reloaded.effectsEnabled)
+        XCTAssertTrue(reloaded.pieceAnimationEnabled)
+        XCTAssertFalse(reloaded.confettiEnabled)
+        XCTAssertEqual(GraphicsQuality.balanced.effectUpdatesPerSecond, 30)
+
+        reloaded.resetToDefaults()
+        XCTAssertEqual(reloaded.graphicsQuality, .high)
+    }
 }
 
 /// Layout math must keep every game-screen section inside the safe area on all iPhone sizes.

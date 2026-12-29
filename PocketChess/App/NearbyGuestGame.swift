@@ -87,6 +87,16 @@ struct NearbyGuestGame {
                 legalTargets = []
                 return nil
             }
+            // Tapping another of my pieces switches the selection. Tapping an
+            // empty or enemy square that cannot be reached keeps the current
+            // selection, so a missed tap does not lose the chosen piece.
+            let ownTargets = snapshot.legalMoves.filter { $0.from == square }
+            if !ownTargets.isEmpty {
+                selectedSquare = square
+                legalTargets = ownTargets
+                promotionChoices = []
+            }
+            return nil
         }
 
         let targets = snapshot.legalMoves.filter { $0.from == square }

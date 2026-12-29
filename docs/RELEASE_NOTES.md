@@ -19,6 +19,17 @@ Pocket Chess 1.3.0 adds **Direct Match**: two iPhones that both have the app can
 - The app declares `WiFiAwareServices` (`_pocketchess._tcp` with `Publishable` and `Subscribable`) in `Config/Info.plist` and the Wi-Fi Aware entitlement (`com.apple.developer.wifi-aware` with `Publish` and `Subscribe`) in `Config/PocketChess.entitlements`.
 - **Important for sideloading**: the unsigned IPA has no signature, so it has no Wi-Fi Aware entitlement. If the app is signed without a provisioning profile that includes the Wi-Fi Aware capability, Direct Match shows a clear message ("This app copy is not signed with the Wi-Fi Aware permission") and Host Match still works. To use Direct Match, run from Xcode with a team/profile that includes the Wi-Fi Aware capability, or sign with an App ID and provisioning profile that enable it.
 
+## GUI overhaul
+
+- **Nothing goes offscreen**: every menu, setup, lobby, card, deck, settings and Direct Match screen now uses a centered column that measures its content and scales it down (never up) when the screen is too short, with no scrolling needed. The game screen and the guest game screen wrap their column in the same fit safety, so the board, strips, toolbar, Power hand and info area always stay inside the screen from iPhone SE to iPhone 17 Pro Max.
+- **New main menu**: a compact grid of icon tiles instead of a long button list. Play against the AI, Pass & Play, Power Chess and Direct Match / Host Match sit in the center, with Card Collection, Deck Builder and Settings as smaller tiles.
+- **Tabbed Settings**: four tabs (Game, Look, Audio, Network) replace the long scrolling list, so every setting is one tap away and all controls fit at once.
+- **Card Collection and Deck Builder**: both use six category chips (King, Queen, Rook, Bishop, Knight, Pawn) in a 3 × 2 grid with four cards per category, plus a fixed deck strip in the Deck Builder. Cards open in a sheet with the full rules.
+- **Compact Host Match lobby**: the join QR code and the room code now sit side by side in one panel, with the network link chips, a copy button, the steps and the Local Network status below. The Wi-Fi QR form opens in a sheet, and the permission and error panels are shorter.
+- **Direct Match screens**: the setup screen, host lobby, pairing sheet and guest lobby use the same fitted layout; the guest game screen uses the same compact board, strips, toolbar and Power hand as the host.
+- **Browser guest page**: rebuilt shell with a flexible board zone (container-query sizing), compact short-screen and landscape rules, and safe-area modals. The board now shrinks into the exact free space between the player strips, Power hand and card prompt, so controls never fall below the screen edge.
+- **Checked with screenshots**: a preview workflow builds the app, runs the unit tests, renders 19 screens on both an iPhone SE (3rd generation) and an iPhone 17 Pro Max simulator, and the screenshots were reviewed for overflow and clipping.
+
 ## Quality and tooling
 
 - **Xcode 26 build**: CI and the optional signed-IPA workflow now run on macOS 26 with Xcode 26, which is required to compile the Wi-Fi Aware code. The Wi-Fi Aware sources are compiled only for real devices (`#if canImport(WiFiAware) && !targetEnvironment(simulator)`), so the simulator app and the unit tests never touch the radio.

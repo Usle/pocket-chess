@@ -93,6 +93,22 @@ struct SettingsView: View {
                         pieceThemeButton(theme)
                     }
                 }
+                SectionTitle(text: "Graphics")
+                SegmentedTabs(titles: GraphicsQuality.allCases.map(\.title),
+                              selection: Binding(
+                                  get: { GraphicsQuality.allCases.firstIndex(of: settings.graphicsQuality) ?? 2 },
+                                  set: { index in
+                                      guard index >= 0, index < GraphicsQuality.allCases.count else { return }
+                                      let picked = GraphicsQuality.allCases[index]
+                                      guard picked != settings.graphicsQuality else { return }
+                                      Haptics.selection()
+                                      settings.graphicsQuality = picked
+                                  }
+                              ))
+                Text(settings.graphicsQuality.detail)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

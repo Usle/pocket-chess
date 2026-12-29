@@ -229,7 +229,7 @@ final class NearbyGuestGameTests: XCTestCase {
         XCTAssertNil(state.declineDraw())
 
         state.apply(standardSnapshot(game: game, revision: 3, drawOfferBy: .black))
-        XCTAssertEqual(state.offerDraw()?.type, "offerDraw") // host ignores a repeated offer
+        XCTAssertNil(state.offerDraw()) // wait for White to answer the sent offer first
         XCTAssertEqual(state.resign()?.type, "resign")
 
         // A finished game accepts no further actions.

@@ -47,6 +47,42 @@ struct HostLobbyView: View {
         .onChange(of: session.primaryJoinURL) { _, _ in
             copiedURL = false
         }
+        .task {
+            await watchNetwork()
+        }
+    }
+
+    /// Polls the local addresses while the lobby is open. When the host turns on
+    /// Personal Hotspot (for example from Control Center, without leaving the
+    /// app), the hotspot link and QR code appear within two seconds.
+    @MainActor
+    private func watchNetwork() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { break }
+            session.refreshNetworkInfo()
+        }
+    }
+
+    private var selectedAddress: NetworkAddress? {
+        session.hostAddresses.first { $0.id == session.selectedJoinAddressID }
+    }
+
+    /// One-line hint that tells the host which link the guest should use.
+    private var networkHint: String {
+        if selectedAddress?.isLikelyHotspot == true {
+            return "Using Personal Hotspot. The guest joins your hotspot and scans this code."
+        }
+        if session.hotspotDetected {
+            return "Personal Hotspot is on. Guest on your hotspot? Tap Hotspot above."
+        }
+        if session.hostAddresses.count > 1 {
+            return "Tap the network the guest uses (Wi-Fi or IPv6)."
+        }
+        if selectedAddress?.isWiFi == true {
+            return "Guest joins the same Wi-Fi and scans this code."
+        }
+        return "Guest joins this network and scans this code."
     }
 
     // MARK: - Header
@@ -139,16 +175,16 @@ struct HostLobbyView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.bgBottom.opacity(0.7))
                 .frame(width: 128, height: 128)
-                .overlay(
+                                    .overlay(
                     VStack(spacing: 4) {
-                        Image(systemName: "wifi.exclamationmark")
+                        Image(systemName: "personalhotspot")
                             .font(.title3)
                             .foregroundStyle(Theme.gold)
                         Text("No Wi-Fi or hotspot yet")
                             .font(.system(size: 8.5, weight: .semibold))
                             .foregroundStyle(Theme.cream)
                             .multilineTextAlignment(.center)
-                        Text("Join Wi-Fi or turn on Personal Hotspot, then tap Refresh.")
+                        Text("Join Wi-Fi or turn on Personal Hotspot in Settings or Control Center. This screen updates by itself.")
                             .font(.system(size: 8))
                             .foregroundStyle(Theme.muted)
                             .multilineTextAlignment(.center)
@@ -166,27 +202,32 @@ struct HostLobbyView: View {
             Panel(padding: 8) {
                 VStack(spacing: 5) {
                     if session.hostAddresses.count > 1 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 5)], spacing: 5) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 5)], spacing: 5) {
                             ForEach(session.hostAddresses) { address in
+                                let active = session.selectedJoinAddressID == address.id
                                 Button {
                                     session.selectJoinAddress(address)
                                 } label: {
-                                    Text(address.shortLabel)
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.65)
-                                        .foregroundStyle(session.selectedJoinAddressID == address.id ? Theme.ink : Theme.cream)
-                                        .padding(.horizontal, 5)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(minHeight: 24)
-                                        .background(
-                                            Capsule().fill(
-                                                session.selectedJoinAddressID == address.id
-                                                    ? AnyShapeStyle(Theme.goldGradient)
-                                                    : AnyShapeStyle(Theme.panelLight)
-                                            )
+                                    HStack(spacing: 3) {
+                                        Image(systemName: address.isLikelyHotspot ? "personalhotspot" : (address.isWiFi ? "wifi" : "globe"))
+                                            .font(.system(size: 9, weight: .bold))
+                                        Text(address.shortLabel)
+                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.62)
+                                    }
+                                    .foregroundStyle(active ? Theme.ink : Theme.cream)
+                                    .padding(.horizontal, 5)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(minHeight: 28)
+                                    .background(
+                                        Capsule().fill(
+                                            active
+                                                ? AnyShapeStyle(Theme.goldGradient)
+                                                : AnyShapeStyle(Theme.panelLight)
                                         )
-                                        .overlay(Capsule().stroke(Theme.gold.opacity(0.30), lineWidth: 1))
+                                    )
+                                    .overlay(Capsule().stroke(Theme.gold.opacity(active ? 0.0 : 0.34), lineWidth: 1))
                                 }
                                 .buttonStyle(PressScaleButtonStyle(scale: 0.94))
                             }
@@ -197,6 +238,16 @@ struct HostLobbyView: View {
                             .foregroundStyle(Theme.muted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: session.hotspotDetected ? "personalhotspot" : "wifi")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(session.hotspotDetected ? Theme.success : Theme.gold)
+                        Text(networkHint)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(session.hotspotDetected ? Theme.cream : Theme.muted)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 6) {
                         Text(primary)
@@ -215,7 +266,7 @@ struct HostLobbyView: View {
                         }
                         .accessibilityLabel("Copy join link")
                     }
-                    Text("Guest joins the same Wi-Fi or your Personal Hotspot. If the page does not open, tap another link or Refresh.")
+                    Text("If the page does not open, tap another link chip above. Both iPhones must be on the same Wi-Fi or hotspot.")
                         .font(.system(size: 8.5))
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
@@ -226,7 +277,7 @@ struct HostLobbyView: View {
     }
 
     private var stepsRow: some View {
-        Text("1 Keep this screen open  ·  2 Scan and open in Safari  ·  3 Guest plays Black")
+        Text("1 Keep this screen open  ·  2 Guest joins Wi-Fi or hotspot and scans  ·  3 Guest plays Black")
             .font(.system(size: 9, weight: .semibold))
             .foregroundStyle(Theme.cream.opacity(0.85))
             .multilineTextAlignment(.center)

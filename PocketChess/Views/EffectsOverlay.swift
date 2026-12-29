@@ -36,11 +36,13 @@ struct BoardEffectOverlay: View {
     let effect: BoardEffect
     let size: CGFloat
     let orientation: ChessColor
+    /// Frames per second for the canvas. High uses 60, Balanced uses 30.
+    var updatesPerSecond: Double = 60
 
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / max(1, updatesPerSecond), paused: false)) { timeline in
             let elapsed = timeline.date.timeIntervalSince(start)
             let progress = CGFloat(min(1, max(0, elapsed / effect.kind.duration)))
             ZStack {

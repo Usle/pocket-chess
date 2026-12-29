@@ -37,14 +37,23 @@ enum Theme {
 
 struct WalnutBackground: View {
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.gold.opacity(0.10), Color.clear], center: .top, startRadius: 20, endRadius: 430)
-            Image("bg_walnut")
-                .resizable()
-                .scaledToFill()
-                .opacity(0.10)
-                .blendMode(.screen)
+        // The image is pinned to the exact screen size. A scaledToFill image
+        // directly inside a ZStack reports its own enlarged width, which
+        // would make the whole screen wider than the phone and cut it off.
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Theme.gold.opacity(0.10), Color.clear], center: .top, startRadius: 20, endRadius: 430)
+                Image("bg_walnut")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .opacity(0.10)
+                    .blendMode(.screen)
+            }
+            .frame(width: size.width, height: size.height)
         }
         .ignoresSafeArea()
     }
@@ -349,7 +358,7 @@ struct PieceImageView: View {
     var body: some View {
         Image(settings.pieceTheme.assetPrefix + code)
             .resizable()
-            .interpolation(.high)
+            .interpolation(settings.graphicsQuality.imageInterpolation)
             .scaledToFit()
     }
 }

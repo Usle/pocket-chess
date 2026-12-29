@@ -228,6 +228,9 @@ struct PowerSetupView: View {
 
 // MARK: - Card detail sheet
 
+/// Card inspector: a big, close look at one Power Card, its printed text and
+/// the exact rule used in the app. Used from the card collection, the deck
+/// builder and the Power hand in a match.
 struct CardDetailSheet: View {
     let card: PowerCard
     @Environment(\.dismiss) private var dismiss
@@ -235,53 +238,61 @@ struct CardDetailSheet: View {
     var body: some View {
         ZStack {
             WalnutBackground()
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 8) {
-                    Image(card.assetName)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(maxHeight: 190)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
-                    VStack(spacing: 2) {
-                        Text(card.name)
-                            .font(.system(.headline, design: .rounded).weight(.bold))
-                            .foregroundStyle(Theme.gold)
-                        Text("\(card.category.name) category · \(card.categoryTitle)")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.muted)
-                    }
-                    Panel(padding: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            SectionTitle(text: "Text on the card")
-                            Text(card.originalText)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.cream)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+            GeometryReader { geometry in
+                let width = min(420, max(1, geometry.size.width - 24))
+                let maxHeight = max(1, geometry.size.height - 16)
+                ScaledFit(width: width, maxHeight: maxHeight) {
+                    VStack(spacing: 7) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(card.name)
+                                    .font(.system(size: 17, weight: .black, design: .rounded))
+                                    .foregroundStyle(Theme.cream)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
+                                Text("\(card.category.name) category · \(card.categoryTitle)")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(Theme.gold)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 2)
+                            PillButton(title: "Close", icon: "xmark", height: 28) {
+                                dismiss()
+                            }
+                        }
+                        Image(card.assetName)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(maxWidth: 272, maxHeight: 250)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.gold.opacity(0.5), lineWidth: 1.2))
+                            .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+                            .accessibilityLabel("\(card.name) card art")
+                        Panel(padding: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                SectionTitle(text: "Text on the card")
+                                Text(card.originalText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.cream)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Panel(padding: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                SectionTitle(text: "How it works in Pocket Chess")
+                                Text(card.rulesText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.cream.opacity(0.92))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
-                    Panel(padding: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            SectionTitle(text: "How it works in Pocket Chess")
-                            Text(card.rulesText)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.cream.opacity(0.92))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label("Close", systemImage: "xmark")
-                    }
-                    .buttonStyle(GoldButtonStyle(prominent: false, compact: true))
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 420)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .center)
             }
         }
         .presentationDetents([.large])

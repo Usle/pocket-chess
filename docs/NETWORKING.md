@@ -3,9 +3,22 @@
 ## Roles
 
 - **Host (iPhone app)**: authoritative game server. Runs the rules, Power Card validation, clocks, draw offers and result detection. Holds the game state in memory for the whole session.
-- **Guest (browser)**: a thin client. It sends intents and renders snapshots. It never computes legal moves or card rules.
+- **Guest (browser or second iPhone)**: a thin client. It sends intents and renders snapshots. It never computes legal moves or card rules.
 
 The host always plays White; the guest always plays Black. A standard game uses 10 minutes per side; the guest clock runs only while connected and the game is active.
+
+## Direct Match (Wi-Fi Aware, no network)
+
+When both phones have the app, they play directly without a Wi-Fi router, hotspot or cellular signal:
+
+- **Host transport** (`NearbyHostTransport.swift`): `NetworkListener` for `.wifiAware(.connecting(to: .pocketChessPublishable, from: .allPairedDevices))` using a typed `Coder` (`ClientMessage` in, `ServerEnvelope` out, `NetworkJSONCoder`) over `TCP()`, with `performanceMode = .bulk` and `.serviceClass(.bestEffort)`. It accepts one guest `NetworkConnection` at a time. The service is `_pocketchess._tcp` (`NearbyService.serviceName`), which must match the key under `WiFiAwareServices` in `Config/Info.plist`.
+- **Guest link** (`NearbyGuestLink.swift`): `NetworkBrowser` for `.wifiAware(.connecting(to: .allPairedDevices, from: .pocketChessSubscribable))` finds the paired host and opens a `NetworkConnection` with the same coder.
+- **Pairing**: `WAPairedDevice.allDevices` is observed on both phones; a newly paired iPhone triggers a fresh browse or publish. The system pairing sheet comes from Apple's DeviceDiscoveryUI (`DevicePicker` / `DevicePairingView` wrappers in `NearbyViews.swift`).
+- **Messages**: the same `ServerEnvelope` and `ClientMessage` JSON as the browser transport, without the room code: host sends `hello`, `snapshot` and `error`; guest sends `join`, `move`, `beginCard`, `inputSquare`, `inputChoice`, `finishCard`, `cancelCard`, `offerDraw`, `acceptDraw`, `declineDraw`, `resign` and `ping`.
+- **State**: the host stays authoritative and publishes snapshots from the same `SnapshotBuilder`. `NearbyGuestGame` and `NearbyGuestController` hold the guest copy: board, legal moves, promotion choices, card hand and pending prompts, draw offers and resign.
+- **Reconnect**: if the link drops, the host marks the guest offline, pauses the clock and keeps the game; the guest browses again and reconnects to the paired host when it is in range. The host can also tap **Retry Link**.
+- **Requirements**: iOS 26 and iPhone 12 or newer on both phones. The entitlement `com.apple.developer.wifi-aware` (Publish and Subscribe) lives in `Config/PocketChess.entitlements`; without it (for example in an unsigned IPA) the lobby shows a clear message and the browser Host Match still works. The Wi-Fi Aware code is compiled only for real devices (`#if canImport(WiFiAware) && !targetEnvironment(simulator)`); the Simulator reports Direct Match as unsupported.
+- **Errors**: `NearbyErrorInfo` maps `WAError` and `NWError.wifiAware` values to short messages and whether **Retry Link** makes sense (for example no paired device, radio unavailable, not signed with the Wi-Fi Aware permission).
 
 ## Local Network permission
 
@@ -111,5 +124,5 @@ The host sends a full snapshot after every change. Important fields:
 
 - Apple does not expose a public API to turn on Personal Hotspot or to read its name/password. The lobby explains how to enable it and can generate a Wi-Fi QR code from credentials the user types.
 - Some Wi-Fi networks isolate clients from each other. Use Personal Hotspot in that case.
-- There is no relay, discovery or internet transport. Both devices must share the same Wi-Fi or hotspot network.
+- There is no relay, internet transport or matchmaking. Browser Host Match needs both devices on the same Wi-Fi or hotspot network; Direct Match needs iPhone 12 or newer with iOS 26 on both phones and no network at all.
 - A browser on the same iPhone as the host is not supported; the guest should be a second device.

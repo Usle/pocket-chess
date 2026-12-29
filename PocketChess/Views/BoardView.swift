@@ -15,7 +15,7 @@ struct BoardView: View {
             ZStack {
                 Image(settings.boardTheme.assetName)
                     .resizable()
-                    .interpolation(.high)
+                    .interpolation(settings.graphicsQuality.imageInterpolation)
                     .frame(width: size, height: size)
                 VStack(spacing: 0) {
                     ForEach(0..<8, id: \.self) { row in
@@ -27,8 +27,9 @@ struct BoardView: View {
                     }
                 }
                 .frame(width: size, height: size)
-                if settings.visualEffects, let effect = session.effect {
-                    BoardEffectOverlay(effect: effect, size: size, orientation: session.boardOrientation)
+                if settings.effectsEnabled, let effect = session.effect {
+                    BoardEffectOverlay(effect: effect, size: size, orientation: session.boardOrientation,
+                                       updatesPerSecond: settings.graphicsQuality.effectUpdatesPerSecond)
                         .id(effect.id)
                 }
             }
@@ -41,7 +42,7 @@ struct BoardView: View {
             .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
             .modifier(ShakeEffect(amount: shakeAmount, animatableData: shakeProgress))
             .onChange(of: session.effect?.id) { _, _ in
-                guard let effect = session.effect, settings.visualEffects, effect.kind.shake > 0 else { return }
+                guard let effect = session.effect, settings.effectsEnabled, effect.kind.shake > 0 else { return }
                 shakeAmount = effect.kind.shake
                 shakeProgress = 0
                 withAnimation(.linear(duration: 0.38)) { shakeProgress = 1 }
@@ -96,7 +97,7 @@ private struct SquareCell: View {
                     .padding(size * 0.04)
             }
             if isChecked {
-                CheckGlow(size: size)
+                CheckGlow(size: size, animated: settings.motionEnabled)
             }
             if isPendingChosen {
                 Rectangle().fill(Theme.gold.opacity(0.22))
@@ -138,7 +139,7 @@ private struct SquareCell: View {
                     .frame(width: size * 0.88, height: size * 0.88)
                     .shadow(color: .black.opacity(0.40), radius: size * 0.035, y: size * 0.025)
                     .allowsHitTesting(false)
-                    .animation(settings.animatePieces ? .easeInOut(duration: 0.16) : nil, value: piece)
+                    .animation(settings.pieceAnimationEnabled ? .easeInOut(duration: 0.16) : nil, value: piece)
             }
             if isWall {
                 Image("wall_block")
@@ -274,17 +275,20 @@ private struct SquareCell: View {
     }
 }
 
-/// Pulsing red glow behind a king that is in check.
+/// Red glow behind a king that is in check. It pulses only when motion is on,
+/// so the lowest graphics level does not run a repeated animation.
 private struct CheckGlow: View {
     let size: CGFloat
+    var animated = true
     @State private var pulse = false
 
     var body: some View {
         Circle()
             .fill(RadialGradient(colors: [Color.red.opacity(0.95), Color.red.opacity(0.0)], center: .center, startRadius: 1, endRadius: size * 0.66))
-            .scaleEffect(pulse ? 1.10 : 0.92)
-            .opacity(pulse ? 1.0 : 0.72)
+            .scaleEffect(animated ? (pulse ? 1.10 : 0.92) : 1.0)
+            .opacity(animated ? (pulse ? 1.0 : 0.72) : 0.9)
             .onAppear {
+                guard animated else { return }
                 withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
                     pulse = true
                 }

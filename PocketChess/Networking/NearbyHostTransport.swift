@@ -100,7 +100,7 @@ final class NearbyHostTransport: NearbyHosting {
     }
 
     private nonisolated static func deviceName(_ device: WAPairedDevice) -> String {
-        if !device.name.isEmpty { return device.name }
+        if let name = device.name, !name.isEmpty { return name }
         if let pairing = device.pairingInfo {
             if !pairing.pairingName.isEmpty { return pairing.pairingName }
             if let vendor = pairing.vendorName, !vendor.isEmpty { return vendor }

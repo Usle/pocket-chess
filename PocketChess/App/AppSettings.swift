@@ -16,6 +16,53 @@ enum PieceTheme: String, CaseIterable, Identifiable, Codable {
     var assetPrefix: String { "piece_\(rawValue)_" }
 }
 
+/// Graphics level. `lowest` turns every effect and motion off so the board is
+/// drawn only when something changes; `balanced` lowers the effect frame rate;
+/// `high` keeps every effect.
+enum GraphicsQuality: String, CaseIterable, Identifiable, Codable {
+    case lowest, balanced, high
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .lowest: return "Lowest"
+        case .balanced: return "Balanced"
+        case .high: return "High"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .lowest: return "Lowest: no effects, no motion and no confetti. Fastest and smoothest."
+        case .balanced: return "Balanced: board effects at 30 fps and no confetti."
+        case .high: return "High: all board effects and confetti at 60 fps."
+        }
+    }
+
+    /// True when the board effect overlay and the board shake may run.
+    var allowsEffects: Bool { self != .lowest }
+    /// True when pieces, check glow, screen changes and dialogs may animate.
+    var allowsMotion: Bool { self != .lowest }
+    /// True when the game over confetti may fall.
+    var allowsConfetti: Bool { self == .high }
+    /// Update rate for the board effect overlay. Zero means the overlay is not used.
+    var effectUpdatesPerSecond: Double {
+        switch self {
+        case .lowest: return 0
+        case .balanced: return 30
+        case .high: return 60
+        }
+    }
+    /// True when images use the high interpolation setting. The lowest level
+    /// uses the cheaper low setting.
+    var usesHighQualityImages: Bool { self != .lowest }
+
+    var imageInterpolation: Image.Interpolation {
+        usesHighQualityImages ? .high : .low
+    }
+}
+
 /// Persistent user preferences, stored in UserDefaults.
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -31,6 +78,7 @@ final class AppSettings: ObservableObject {
         static let showCoordinates = "pc.showCoordinates"
         static let animatePieces = "pc.animatePieces"
         static let visualEffects = "pc.visualEffects"
+        static let graphicsQuality = "pc.graphicsQuality"
         static let playerName = "pc.playerName"
         static let hostPort = "pc.hostPort"
         static let customDeck = "pc.customDeck"
@@ -72,6 +120,9 @@ final class AppSettings: ObservableObject {
     @Published var visualEffects: Bool {
         didSet { defaults.set(visualEffects, forKey: Keys.visualEffects) }
     }
+    @Published var graphicsQuality: GraphicsQuality {
+        didSet { defaults.set(graphicsQuality.rawValue, forKey: Keys.graphicsQuality) }
+    }
     @Published var playerName: String {
         didSet { defaults.set(playerName, forKey: Keys.playerName) }
     }
@@ -102,6 +153,8 @@ final class AppSettings: ObservableObject {
         showCoordinates = defaults.object(forKey: Keys.showCoordinates) as? Bool ?? true
         animatePieces = defaults.object(forKey: Keys.animatePieces) as? Bool ?? true
         visualEffects = defaults.object(forKey: Keys.visualEffects) as? Bool ?? true
+        let qualityRaw = defaults.string(forKey: Keys.graphicsQuality) ?? ""
+        graphicsQuality = GraphicsQuality(rawValue: qualityRaw) ?? .high
         let storedName = defaults.string(forKey: Keys.playerName) ?? ""
         playerName = storedName.isEmpty ? "You" : storedName
         let storedPort = defaults.object(forKey: Keys.hostPort) as? Int ?? 8080
@@ -123,10 +176,23 @@ final class AppSettings: ObservableObject {
         showCoordinates = true
         animatePieces = true
         visualEffects = true
+        graphicsQuality = .high
         playerName = "You"
         hostPort = 8080
         customDeck = []
     }
+
+    /// True when pieces, the check glow, screen changes and dialogs may animate.
+    var motionEnabled: Bool { graphicsQuality.allowsMotion }
+
+    /// True when the board effect overlay and shake may run.
+    var effectsEnabled: Bool { graphicsQuality.allowsEffects && visualEffects }
+
+    /// True when pieces may move with a short animation.
+    var pieceAnimationEnabled: Bool { graphicsQuality.allowsMotion && animatePieces }
+
+    /// True when the game over confetti may fall.
+    var confettiEnabled: Bool { graphicsQuality.allowsConfetti }
 
     func refreshMusic() {
         let enabled = musicEnabled
