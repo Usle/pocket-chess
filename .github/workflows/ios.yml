@@ -14,27 +14,48 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "1.2.1"
+  VERSION: "1.3.0"
 
 jobs:
   build-test-release:
     name: Build, test, package and release
     if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[ci-sync]')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 50
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=/Applications/Xcode.app; fi
+          echo "Using $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -version | grep -q 'Xcode 26'
       - name: Verify source and asset tree
         run: |
           set -euo pipefail
           test -f REFERENCE.jpeg
           test -f PocketChess.xcodeproj/project.pbxproj
           test -f Config/Info.plist
+          test -f Config/PocketChess.entitlements
           grep -q '_pocketchess._tcp' Config/Info.plist
           grep -q 'NSLocalNetworkUsageDescription' Config/Info.plist
+          grep -q 'WiFiAwareServices' Config/Info.plist
+          grep -q 'Publishable' Config/Info.plist
+          grep -q 'Subscribable' Config/Info.plist
+          grep -q 'com.apple.developer.wifi-aware' Config/PocketChess.entitlements
+          grep -q 'CODE_SIGN_ENTITLEMENTS = Config/PocketChess.entitlements;' PocketChess.xcodeproj/project.pbxproj
+          grep -q 'WiFiAware' PocketChess.xcodeproj/project.pbxproj
+          grep -q 'MARKETING_VERSION = 1.3.0;' PocketChess.xcodeproj/project.pbxproj
+          grep -q 'CURRENT_PROJECT_VERSION = 5;' PocketChess.xcodeproj/project.pbxproj
+          test -f PocketChess/Networking/NearbyHostTransport.swift
+          test -f PocketChess/Networking/NearbyGuestLink.swift
+          test -f PocketChess/Views/NearbyGuestView.swift
           CARDS=$(find PocketChess/Resources/Assets.xcassets/Cards -name 'card_*.png' | wc -l | tr -d ' ')
           PIECES=$(find PocketChess/Resources/Assets.xcassets/Pieces -name 'piece_*.png' | wc -l | tr -d ' ')
           BOARDS=$(find PocketChess/Resources/Assets.xcassets -maxdepth 1 -name 'board_*.imageset' | wc -l | tr -d ' ')
@@ -68,6 +89,9 @@ jobs:
           xcodebuild build -project PocketChess.xcodeproj -scheme PocketChess -sdk iphoneos -configuration Release -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build/device-build.log
           APP="build/DerivedData/Build/Products/Release-iphoneos/PocketChess.app"
           test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" | grep -qx "${VERSION}"
+          /usr/libexec/PlistBuddy -c 'Print :WiFiAwareServices' "$APP/Info.plist" >/dev/null
+          otool -L "$APP/PocketChess" | grep -q 'WiFiAware.framework' || { echo 'WiFiAware framework is missing from the device build'; exit 1; }
           rm -rf build/Payload
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
@@ -96,7 +120,7 @@ jobs:
           name: PocketChess-${{ env.VERSION }}-unsigned-ipa
           if-no-files-found: warn
           path: |
-            build/PocketChess-1.2.1-unsigned.ipa
+            build/PocketChess-${{ env.VERSION }}-unsigned.ipa
             build/test-summary.txt
             build/IPA-SHA256.txt
       - name: Publish GitHub Release
