@@ -1,1 +1,1 @@
-feat: Direct Match (Wi-Fi Aware) and GUI overhaul
+fix: compact match UI, card inspect, hotspot polling and layout fix
