@@ -64,6 +64,8 @@ final class GameSession: ObservableObject {
     @Published var wifiQRImage: UIImage?
     @Published var wifiQRMessage: String?
     @Published var hostAddresses: [NetworkAddress] = []
+    /// Debug preview hook: when set, the card collection opens the inspector for this card.
+    @Published var previewInspectedCard: PowerCard?
     @Published var guestConnected = false
     @Published var serverRunning = false
     @Published var serverError: String?
@@ -1580,15 +1582,18 @@ final class GameSession: ObservableObject {
 extension GameSession {
     /// Deterministic state for simulator GUI screenshots. Debug builds only.
     func applyPreviewScreen(_ name: String) {
-        let previewDeck = ["king_royal_shield", "rook_cannon", "rook_castle_wall", "queen_sniper", "bishop_portal", "pawn_pawn_rush"]
+        let previewDeck = ["king_royal_shield", "rook_cannon", "queen_sniper", "bishop_portal", "knight_double_jump", "pawn_pawn_rush"]
         let previewTheme = SnapshotTheme(board: "walnut", piece: "gilded")
         switch name {
         case "aiSetup":
             open(.aiSetup)
         case "powerSetup":
             open(.powerSetup)
-        case "cards":
+        case "cards", "cardsInspect":
             open(.cards)
+            if name == "cardsInspect", let card = PowerCardCatalog.card("rook_cannon") {
+                previewInspectedCard = card
+            }
         case "deck":
             open(.deck)
         case "settings":

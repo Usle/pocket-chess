@@ -64,6 +64,7 @@ struct CardCollectionView: View {
     @EnvironmentObject var session: GameSession
     @State private var categoryIndex = 0
     @State private var detail: PowerCard?
+    @State private var previewOpened = false
     private let categories = PieceKind.allCases
 
     var body: some View {
@@ -101,6 +102,17 @@ struct CardCollectionView: View {
         }
         .sheet(item: $detail) { card in
             CardDetailSheet(card: card)
+        }
+        .onAppear {
+            #if DEBUG
+            // Preview/screenshot hook: open the card inspector for one card.
+            if !previewOpened, let card = session.previewInspectedCard {
+                previewOpened = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    detail = card
+                }
+            }
+            #endif
         }
     }
 

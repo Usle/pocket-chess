@@ -103,7 +103,7 @@ final class NearbyHostTransport: NearbyHosting {
         if let name = device.name, !name.isEmpty { return name }
         if let pairing = device.pairingInfo {
             if !pairing.pairingName.isEmpty { return pairing.pairingName }
-            if let vendor = pairing.vendorName, !vendor.isEmpty { return vendor }
+            if !pairing.vendorName.isEmpty { return pairing.vendorName }
         }
         return "iPhone"
     }
