@@ -65,7 +65,7 @@ jobs:
             echo "Simulator app was not built; skipping screenshots."
             exit 0
           fi
-          SCREENS="menu aiSetup powerSetup hostLobby nearbySetup nearbyHostLobby nearbyHostLobbyPaired nearbyGuestLobby nearbyGuestUnsupported cards deck settings gameStandard gameAI gamePower gamePowerPrompt gameOver guestStandard guestPower guestGameOver"
+          SCREENS="menu aiSetup powerSetup hostLobby nearbySetup nearbyHostLobby nearbyHostLobbyPaired nearbyGuestLobby nearbyGuestUnsupported cards cardsInspect deck settings gameStandard gameAI gamePower gamePowerPrompt gameOver guestStandard guestPower guestGameOver"
           capture() {
             local NAME="$1" TAG="$2"
             local UDID
@@ -80,8 +80,10 @@ jobs:
             xcrun simctl install "$UDID" "$APP" || { echo "install failed for $TAG"; return 0; }
             for SCREEN in $SCREENS; do
               xcrun simctl terminate "$UDID" gg.patch.pocketchess 2>/dev/null || true
-              xcrun simctl launch "$UDID" gg.patch.pocketchess -pcScreen "$SCREEN" >/dev/null 2>&1 || echo "launch failed $TAG $SCREEN"
-              sleep 2
+              EXTRA_ARGS=""
+              if [ "$SCREEN" = "cardsInspect" ]; then EXTRA_ARGS="-pcInspect"; fi
+              xcrun simctl launch "$UDID" gg.patch.pocketchess -pcScreen "$SCREEN" $EXTRA_ARGS >/dev/null 2>&1 || echo "launch failed $TAG $SCREEN"
+              sleep 4
               xcrun simctl io "$UDID" screenshot "shots/${TAG}-${SCREEN}.png" >/dev/null 2>&1 || echo "screenshot failed $TAG $SCREEN"
             done
             xcrun simctl terminate "$UDID" gg.patch.pocketchess 2>/dev/null || true

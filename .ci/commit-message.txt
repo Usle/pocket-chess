@@ -1,1 +1,1 @@
-docs: match UI, card inspect and hotspot notes
+fix: device build deviceName, preview deck and card inspect screenshot
