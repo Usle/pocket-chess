@@ -2,6 +2,16 @@
 
 Pocket Chess 1.3.0 adds **Direct Match**: two iPhones that both have the app can play each other with **no Wi-Fi router and no cellular signal**, using Apple's Wi-Fi Aware technology. The browser guest page on a shared Wi-Fi network or Personal Hotspot still works as before.
 
+## Match screens, card inspect and hotspot fix (update)
+
+- **Compact match UI everywhere**: the local and AI game screen and the Direct Match guest screen now use the same compact style as the menu: a slim rounded panel top bar, a gold-edged active player strip with gradient clock capsule and shorter names, one centered action toolbar, and a compact result card inside `ScaledFit`. The old oversized pieces are gone.
+- **Fixed oversized and cut-off layout**: `WalnutBackground` used a resizable fill image directly in its `ZStack`. The image is square, so on tall phones it reported a width equal to the screen height (956 pt on Pro Max) and widened every centered column past the screen edge, pushing buttons off both sides and inflating the board size. The image is now pinned to the `GeometryReader` size and clipped. The game column is capped at 460 pt so the board stays compact on large phones.
+- **Card inspect**: every Power Card now has an ⓘ button (in the deck builder and in your hand in a match, on the host and guest screens). It opens a card inspector with a large close-up of the card art, its name and category, the printed text and the exact rule used in the app. Tapping a card in the Card Collection opens the same inspector.
+- **Personal Hotspot**: the host lobby now checks the local network every two seconds while it is open. Turning on Personal Hotspot (for example from Control Center, without leaving the app) makes the **Hotspot** chip, join link and QR code appear by itself, with a hint line that says which network the QR code uses and reminds you to tap Hotspot when the guest joined your hotspot. Switching off the hotspot removes the stale link the same way. Refresh is only needed for the Local Network permission state.
+- **Hotspot limit on iOS 18 and newer**: on IPv6-only mobile plans a hotspot guest often cannot reach the host's IPv4 address, and Safari rejects the IPv6 zone ID in a link-local address. If no hotspot link opens in Safari, use **Direct Match** (Wi-Fi Aware, no network) with the app on both phones. Real hotspot routing cannot be tested in CI or on the Simulator.
+- **Guest board input**: tapping an empty, enemy or invalid square now keeps the current selection, and tapping another of your own pieces switches the selection to it.
+- **Guest iPhone Direct Match build fixes**: optional-safe handling of `device.name`, `pairingName` and `vendorName` in the Wi-Fi Aware host and guest links, so the device build compiles cleanly.
+
 ## Direct Match (no network)
 
 - **New main menu entry**: **Direct Match** sits between Power Chess and Host Match. Choose **Host Standard Chess**, **Host Power Chess** or **Join a Game**.

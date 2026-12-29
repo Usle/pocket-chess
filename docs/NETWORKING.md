@@ -49,7 +49,9 @@ All HTTP responses use `Connection: close`. WebSocket frames from the browser ar
 
 `NetworkInfo.addresses()` lists only Wi-Fi (`en*`) and Personal Hotspot (`bridge*`, `ap*`) interfaces. Cellular (`pdp_ip*`), VPN (`utun*`, `ipsec*`) and AirDrop/AWDL interfaces are excluded because the Safari guest cannot reach them. Link-local IPv6 addresses are included with an `en0` zone in the URL (`http://[fe80::…%25en0]:port/join/CODE`) for iOS 18 hotspots.
 
-Addresses are ranked Wi-Fi IPv4, Hotspot IPv4, global IPv6, then link-local IPv6. When there is more than one, the lobby shows a chip for each one (`Wi-Fi`, `Hotspot`, `Wi-Fi IPv6`, `Hotspot IPv6`, `Hotspot IPv6 link`). Tapping a chip switches the QR code and join link to that address.
+Addresses are ranked Wi-Fi IPv4, Hotspot IPv4, global IPv6, then link-local IPv6. When there is more than one, the lobby shows a chip with an icon for each one (`Wi-Fi`, `Hotspot`, `Wi-Fi IPv6`, `Hotspot IPv6`, `Hotspot IPv6 link`). Tapping a chip switches the QR code and join link to that address.
+
+While the host lobby is open it calls `GameSession.refreshNetworkInfo()` every two seconds. That method only publishes when the address list, the chosen link or the QR image really changes, so the lobby stays still during play and a Personal Hotspot that is switched on (or off) while the lobby is open shows up within about two seconds, without a manual Refresh. The lobby also shows a hint line under the chips: when a hotspot interface exists it says that Personal Hotspot is on and reminds the host to tap **Hotspot** if the guest joined the hotspot.
 
 ## WebSocket messages
 
@@ -115,14 +117,16 @@ The host sends a full snapshot after every change. Important fields:
 ## Troubleshooting
 
 - **iOS asks for Local Network**: tap Allow. Without it, the guest's Safari cannot reach the host.
-- **Guest cannot open the page**: confirm both devices are on the same Wi-Fi, or connect the guest to the host's Personal Hotspot. Tap **Refresh** in the lobby, then try another address chip (Wi-Fi versus Hotspot, or an IPv6 link).
-- **Hotspot on iOS 18**: if the IPv4 link does not open, try the IPv6 or IPv6 link chip.
+- **Guest cannot open the page**: confirm both devices are on the same Wi-Fi, or connect the guest to the host's Personal Hotspot. Turn on Personal Hotspot before or while the lobby is open: the lobby refreshes the addresses by itself every two seconds, and the hint line tells you whether the QR code uses Wi-Fi or Hotspot. Then try another address chip (Wi-Fi versus Hotspot, or an IPv6 link).
+- **Hotspot on iOS 18 and newer**: hotspots on IPv6-only mobile plans give the guest an IPv4 `192.0.0.2` (CLAT) address and may not route to the host's `172.20.10.1`. The host may only list an IPv6 link (`Hotspot IPv6` or `Hotspot IPv6 link`). Browsers reject IPv6 zone IDs such as `%25en0`, so a link-local Safari link can fail even when the address is correct. If no hotspot link opens in Safari, use Direct Match (Wi-Fi Aware, no network) with the app on both phones.
+- **Hotspot turned on after the lobby opened**: no manual step is needed. The lobby polls the network every two seconds; the Hotspot chip, link and QR code replace the old Wi-Fi details as soon as the hotspot interface gets an address.
 - **Guest left Safari**: return to the same link; the board and clocks resume.
 - **Host app in the background**: iOS may pause it. Keep Pocket Chess open on the host iPhone.
 
 ## Known network limitations
 
 - Apple does not expose a public API to turn on Personal Hotspot or to read its name/password. The lobby explains how to enable it and can generate a Wi-Fi QR code from credentials the user types.
-- Some Wi-Fi networks isolate clients from each other. Use Personal Hotspot in that case.
+- Some Wi-Fi networks isolate clients from each other. Use Personal Hotspot in that case, or Direct Match.
+- A Personal Hotspot started on an iPhone with an IPv6-only mobile plan can be unreachable from the guest over IPv4 or over a Safari link-local IPv6 URL. This is a limit of the hotspot routing and Safari, not of the room server; Direct Match avoids it because no network is involved.
 - There is no relay, internet transport or matchmaking. Browser Host Match needs both devices on the same Wi-Fi or hotspot network; Direct Match needs iPhone 12 or newer with iOS 26 on both phones and no network at all.
 - A browser on the same iPhone as the host is not supported; the guest should be a second device.
