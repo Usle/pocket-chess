@@ -1,1 +1,1 @@
-fix: compact match UI, card inspect, hotspot polling and layout fix
+docs: match UI, card inspect and hotspot notes
